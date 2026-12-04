@@ -155,7 +155,7 @@ pub(crate) fn shoot(
     sfx: Option<Res<Sfx>>,
     time: Res<Time>,
     muzzle: Query<&GlobalTransform, With<ViewFlash>>,
-    (barrels, mut barrel_hits): (Query<(Entity, &GlobalTransform), With<Barrel>>, EventWriter<BarrelHit>),
+    (barrels, mut barrel_hits, car, mut car_hits): (Query<(Entity, &GlobalTransform), With<Barrel>>, EventWriter<BarrelHit>, Option<Res<Car>>, EventWriter<CarHit>),
 ) {
     let Some(art) = art else { return };
     let Some(sfx) = sfx else { return };
@@ -266,6 +266,16 @@ pub(crate) fn shoot(
             spawn_tracer(&mut commands, &art, muzzle_pos, o + d * bt, 260.0);
             game.hits += 1;
             barrel_hits.write(BarrelHit { barrel: be, cursor });
+            return;
+        }
+    }
+
+    // araba (durak 5): kurşunun ilk çarptığı şeyse parça hasarı (car.rs işler). Kırık cam ve kopmuş parça
+    // engel değil: camın arkasındaki düşman cam kırılınca vurulur.
+    if let Some((ct, part)) = car.as_ref().and_then(|c| c.ray(o, d)) {
+        if wall.is_none_or(|(wt, _)| ct < wt) && best.is_none_or(|(at, ..)| ct < at) {
+            spawn_tracer(&mut commands, &art, muzzle_pos, o + d * ct, 260.0);
+            car_hits.write(CarHit { part, point: o + d * ct, dir: d, cursor });
             return;
         }
     }

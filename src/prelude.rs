@@ -3,6 +3,7 @@
 pub(crate) use crate::audio::*;
 pub(crate) use crate::barrel::*;
 pub(crate) use crate::bot::*;
+pub(crate) use crate::car::*;
 pub(crate) use crate::characters::*;
 pub(crate) use crate::config::*;
 pub(crate) use crate::enemy::*;

@@ -133,6 +133,24 @@ pub(crate) const STOPS: &[Stop] = &[
         ],
         ambush: &[e(-3.0, 0.0, -20.0, 1, 0.5, Exit::Up)],
     },
+    // 5) rıhtım sonu: ortada park etmiş araba (car.rs), düşmanların siperi. Siper kutusu yok: çıkış noktaları
+    // CAR_COVERS'ta; build_level bu durakta konum değiştirmez (yalnız sivil kurala göre yerleşir).
+    // İki dalga: 0.3-1.5 sn (kabin arkası, iki uçtan eğilen), 7.0-8.4 sn (kaput / bagaj arkası, kapıdan inen).
+    Stop {
+        via: Vec3::new(2.0, 1.7, -29.5),
+        cam: Vec3::new(6.0, 1.7, -32.0),
+        look: Vec3::new(6.0, 1.0, -44.0),
+        spawns: &[
+            e(5.4, 0.0, -41.0, 0, 0.3, Exit::Up),
+            e(2.9, 0.0, -40.0, 1, 0.9, Exit::Left),
+            c(11.5, -41.5, 0.5),
+            e(9.1, 0.0, -40.0, 2, 1.5, Exit::Right),
+            e(4.3, 0.0, -40.9, 0, 7.0, Exit::Up),
+            e(7.3, 0.0, -41.0, 1, 7.6, Exit::Up),
+            e(7.0, 0.0, -37.3, 2, 8.4, Exit::WalkR),
+        ],
+        ambush: &[],
+    },
 ];
 
 /// Sabit sahne parçaları: (merkez, boyut, renk, kurşun durdurur mu)
@@ -225,6 +243,11 @@ pub(crate) fn place(stop: usize, idx: usize, sp: &Spawn, home: Vec3) -> Placed {
         Exit::Appear => home,
         _ => home + r * side * dist,
     };
+    // durak 5: siper arabanın kendisi (car.rs); çıkış noktası CAR_COVERS'tan, siper kutusu yok
+    if stop == CAR_STOP {
+        let cover = car_cover(idx).unwrap_or(cover);
+        return Placed { home, cover, kind: sp.kind, outfit: sp.outfit, delay: sp.delay, exit: sp.exit, covers: Vec::new() };
+    }
     let mut covers = Vec::new();
     match sp.exit {
         Exit::Left | Exit::Right | Exit::WalkL | Exit::WalkR | Exit::RollL | Exit::RollR => {
@@ -325,7 +348,9 @@ pub(crate) fn build_level() -> (Vec<Vec<Placed>>, Vec<Vec<Placed>>) {
     };
     let mut stops = mk(|s| s.spawns);
     let ambush = mk(|s| s.ambush);
-    let static_boxes = scenery();
+    // arabanın gövdesi de görüş / gömülme testlerine girer (yalnız durak 5'i etkiler)
+    let mut static_boxes = scenery();
+    static_boxes.push(car_static_box());
     // kameranın geçtiği yol: siperler bu yolun dibine kurulmasın (kamera kutunun içinden geçmesin)
     let mut path: Vec<Vec3> = Vec::new();
     let mut prev = Vec3::new(0.0, 2.6, 34.0);
@@ -370,7 +395,7 @@ pub(crate) fn build_level() -> (Vec<Vec<Placed>>, Vec<Vec<Placed>>) {
                 // 2) konteyner / dolap içine gömülmesin
                 let inside = static_boxes.iter().any(|(c, s, _)| overlaps(home, *c, *s * 0.5))
                     || boxes.iter().any(|&(bs, bi, c, h)| !(bs == si && bi == i) && overlaps(home, c, h));
-                if p.exit != Exit::Top && (blocked || !visible || inside) {
+                if si != CAR_STOP && p.exit != Exit::Top && (blocked || !visible || inside) {
                     let (fwd, _) = stop_axes(si);
                     let sp = &STOPS[si].spawns[i];
                     let mut new_home = home;
@@ -404,6 +429,9 @@ pub(crate) fn build_level() -> (Vec<Vec<Placed>>, Vec<Vec<Placed>>) {
     // düşmanlar birbirinin içine / önüne girmesin: kameradan bakınca üst üste binenleri yana aç
     for _pass in 0..3 {
         for si in 0..stops.len() {
+            if si == CAR_STOP {
+                continue; // araba durağının konumları elle (car.rs CAR_COVERS ile birlikte) seçildi
+            }
             let cam = STOPS[si].cam;
             let f = (STOPS[si].look - cam).normalize();
             let r = f.cross(Vec3::Y).normalize();
@@ -498,6 +526,10 @@ fn separate_civilians(stops: &mut [Vec<Placed>], ambush: &[Vec<Placed>], static_
                 let (a, t) = (h + chest, *b + Vec3::Y * 0.5);
                 Vec2::new(h.x - b.x, h.z - b.z).length() <= BARREL_RADIUS + 0.4 || angular_sep_deg(cam, a, t) < required_sep_front_deg(cam, a, t, BARREL_R)
             }) {
+                return false;
+            }
+            // araba durağı: patlama alanının dışında, kameradan bakınca arabanın arkasında / önünde değil
+            if si == CAR_STOP && !car_civ_ok(cam, h) {
                 return false;
             }
             // açıkta görünsün: baş, göğüs ve bel hizasına giden ışın hiçbir kutuya çarpmasın

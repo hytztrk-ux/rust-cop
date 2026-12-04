@@ -40,6 +40,8 @@ pub(crate) struct Bot {
     pub(crate) diag_t: f32,
     /// kare süreleri (sn) — performans raporu için
     pub(crate) frames: Vec<f32>,
+    /// geçerli durağın ilk karesinin frames indeksi (durak başına FPS satırı)
+    pub(crate) area_start: usize,
 }
 
 
@@ -58,6 +60,7 @@ pub(crate) fn bot_player(
     actors: Query<(Entity, &Actor, &Transform), Without<Camera3d>>,
     parts: Query<(&Part, &GlobalTransform)>,
     barrels: Query<(Entity, &Transform), With<Barrel>>,
+    car: Option<Res<Car>>,
 ) {
     if !bot.on {
         return;
@@ -112,6 +115,42 @@ pub(crate) fn bot_player(
             n_hold += 1;
         }
     }
+    // yanan araba (durak 5, car.rs): varil kuralıyla aynı — yarıçapta >= 2 düşman (hazır / nişan / ateş, ya da
+    // çıkış yolu yarıçapta giren) ve sivil yoksa arabaya ateş eder; 1 içeride + 1 yoldaysa içeridekini bekletir.
+    let car_on = game.stop == CAR_STOP && !game.moving && car.as_ref().is_some_and(|c| c.stage != CarStage::Wreck);
+    let burning = car_on && car.as_ref().is_some_and(|c| c.stage == CarStage::Fire);
+    let mut car_hold = false;
+    if barrel_aim.is_none() && burning {
+        let (mut inside, mut pending, mut civ) = (0, 0, false);
+        for (_, a, tf) in &actors {
+            match a.kind {
+                Kind::Civilian => civ |= a.state != State::Dying && (in_car_blast(tf.translation) || in_car_blast(a.home)),
+                Kind::Enemy => match a.state {
+                    State::Ready | State::Aiming | State::Firing if in_car_blast(tf.translation) => inside += 1,
+                    State::Enter if in_car_blast(tf.translation) && in_car_blast(a.home) => inside += 1,
+                    State::Wait | State::Enter if in_car_blast(a.home) => pending += 1,
+                    _ => {}
+                },
+            }
+        }
+        if !civ && inside >= 2 {
+            let point = CAR_POS + Vec3::new(0.0, 0.63, CAR_HALF_W);
+            if bot.target != Some(Entity::PLACEHOLDER) {
+                bot.target = Some(Entity::PLACEHOLDER);
+                bot.seen_t = 0.0;
+            }
+            bot.seen_t += dt;
+            if let Ok(v) = camera.world_to_viewport(cam_gt, point) {
+                bot.cursor = bot.cursor.lerp(v, (dt * 12.0).min(1.0));
+                if bot.seen_t > 0.3 && bot.cool <= 0.0 && bot.cursor.distance(v) < 6.0 {
+                    bot.fire = true;
+                    bot.cool = 0.35;
+                }
+            }
+            return;
+        }
+        car_hold = !civ && inside >= 1 && pending >= 1;
+    }
     if let Some((be, center)) = barrel_aim {
         if bot.target != Some(be) {
             bot.target = Some(be);
@@ -137,6 +176,13 @@ pub(crate) fn bot_player(
         if !urgent && hold[..n_hold].iter().any(|&bp| in_blast(bp, tf.translation)) {
             continue;
         }
+        if !urgent && car_hold && in_car_blast(tf.translation) {
+            continue;
+        }
+        // yanan arabaya yanlışlıkla ateş etme: göğüs ve baş hattı arabaya çarpıyorsa (acil değilse) hedef alma
+        if burning && !urgent && car.as_ref().is_some_and(|c| c.blocks(cam_tf.translation, tf.translation + Vec3::Y * 1.2) && c.blocks(cam_tf.translation, tf.translation + Vec3::Y * 1.62)) {
+            continue;
+        }
         if !actor_visible(&walls, cam_tf, tf.translation) {
             continue;
         }
@@ -147,6 +193,25 @@ pub(crate) fn bot_player(
         }
     }
     let Some((_, target, feet, aiming)) = best else {
+        // durak 5'te hedef yokken (dalga arası) arabanın parçalarına ateş eder: hasar kademeleri denensin.
+        // Araba yanmaya başlayınca durur (patlatma yalnız yukarıdaki varil kuralıyla).
+        if car_on && !burning {
+            if let Some(point) = car.as_ref().and_then(|c| bot_car_target(c, cam_tf.translation, *cam_tf.forward(), &actors)) {
+                if bot.target != Some(Entity::PLACEHOLDER) {
+                    bot.target = Some(Entity::PLACEHOLDER);
+                    bot.seen_t = 0.0;
+                }
+                bot.seen_t += dt;
+                if let Ok(v) = camera.world_to_viewport(cam_gt, point) {
+                    bot.cursor = bot.cursor.lerp(v, (dt * 12.0).min(1.0));
+                    if bot.seen_t > 0.3 && bot.cool <= 0.0 && bot.cursor.distance(v) < 6.0 {
+                        bot.fire = true;
+                        bot.cool = 0.35;
+                    }
+                }
+                return;
+            }
+        }
         bot.cursor = bot.cursor.lerp(center, (dt * 3.0).min(1.0));
         bot.target = None;
         return;
@@ -165,6 +230,9 @@ pub(crate) fn bot_player(
     } else if n % 5 == 4 {
         point = feet + Vec3::Y * 1.62;
     }
+    if burning && car.as_ref().is_some_and(|c| c.blocks(cam_tf.translation, point)) {
+        point = feet + Vec3::Y * 1.62;
+    }
     if let Ok(v) = camera.world_to_viewport(cam_gt, point) {
         bot.cursor = bot.cursor.lerp(v, (dt * 12.0).min(1.0));
         if bot.seen_t > 0.45 && bot.cool <= 0.0 && bot.cursor.distance(v) < 6.0 {
@@ -172,6 +240,40 @@ pub(crate) fn bot_player(
             bot.cool = 0.35;
         }
     }
+}
+
+/// Dalga arasında ateş edilecek araba parçası: BOT_CAR_ORDER sırasıyla ilk sağlam parça; ekranda, kameradan
+/// ışın önce ona çarpıyor ve yolunda (0.8 m) canlı aktör yok.
+fn bot_car_target(car: &Car, cam: Vec3, fwd: Vec3, actors: &Query<(Entity, &Actor, &Transform), Without<Camera3d>>) -> Option<Vec3> {
+    for name in BOT_CAR_ORDER {
+        let Some(i) = car.find(name) else { continue };
+        let p = &car.parts[i];
+        if p.gone || p.open {
+            continue;
+        }
+        let point = car.pos + p.c;
+        if !in_view(cam, fwd, point, 0.9) {
+            continue;
+        }
+        let v = point - cam;
+        let len = v.length();
+        let d = v / len;
+        if car.ray(cam, d).map(|(_, k)| k) != Some(i) {
+            continue;
+        }
+        let blocked = actors.iter().any(|(_, a, tf)| {
+            if matches!(a.state, State::Wait | State::Dying) {
+                return false;
+            }
+            let q = tf.translation + Vec3::Y;
+            let t = (q - cam).dot(d).clamp(0.0, len);
+            (cam + d * t).distance(q) < 0.8
+        });
+        if !blocked {
+            return Some(point);
+        }
+    }
+    None
 }
 
 /// Test raporu: ekran görüntüleri, takılan düşmanlar, sonuç; bitince dosyaya yazar ve kapanır.
@@ -207,6 +309,11 @@ pub(crate) fn bot_report(
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
     }
     if game.stop != *last_stop {
+        // biten durağın kare istatistiği (durak 5'i 1-4 ile karşılaştırmak için)
+        let s = frame_stats(&bot.frames[bot.area_start.min(bot.frames.len())..]);
+        let line = format!("{:6.1}s FPS area={} {}", bot.t, *last_stop + 1, s.lines().next().unwrap_or(""));
+        bot.log.push(line);
+        bot.area_start = bot.frames.len();
         *last_stop = game.stop;
         let line = format!("{:6.1}s ---- AREA {} (score {}, lives {})", bot.t, game.stop + 1, game.score, game.lives);
         bot.log.push(line);
@@ -250,6 +357,9 @@ pub(crate) fn bot_report(
     let finished = matches!(game.phase, Phase::Results | Phase::GameOver) || bot.t > 200.0;
     if finished {
         bot.done = true;
+        let s = frame_stats(&bot.frames[bot.area_start.min(bot.frames.len())..]);
+        let line = format!("{:6.1}s FPS area={} {}", bot.t, game.stop + 1, s.lines().next().unwrap_or(""));
+        bot.log.push(line);
         let acc = if game.shots > 0 { game.hits * 100 / game.shots } else { 0 };
         let stuck_n = bot.log.iter().filter(|l| l.contains("STUCK")).count();
         let mut out = vec![

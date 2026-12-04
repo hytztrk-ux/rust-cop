@@ -27,6 +27,7 @@ mod prelude;
 mod audio;
 mod barrel;
 mod bot;
+mod car;
 mod characters;
 mod config;
 mod enemy;
@@ -81,13 +82,14 @@ fn main() {
         .insert_resource(Bot { on: bot_on, log: if bot_on { sep_lines } else { Vec::new() }, ..default() })
         .init_resource::<Walls>()
         .add_event::<BarrelHit>()
-        .add_systems(Startup, (setup, setup_gizmos, setup_barrels))
-        .add_systems(PostStartup, collect_walls)
+        .add_event::<CarHit>()
+        .add_systems(Startup, (setup, setup_gizmos, setup_barrels, setup_car))
+        .add_systems(PostStartup, (collect_walls, car_walls.after(collect_walls)))
         .add_systems(
             Update,
             (
                 // oyun zinciri yalnız oynarken çalışır (menü/duraklatmada girdi ve mantık durur)
-                (apply_shake_setting, camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, animate_rigs, enemy_fx, bot_report)
+                (apply_shake_setting, camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, car_damage, car_tick, animate_rigs, enemy_fx, bot_report)
                     .chain()
                     .run_if(playing),
                 title_camera,
