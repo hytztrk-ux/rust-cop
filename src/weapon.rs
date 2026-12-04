@@ -136,6 +136,9 @@ pub(crate) fn reload_tick(mut commands: Commands, mut game: ResMut<Game>, sfx: O
     if game.recoil > 0.0 {
         game.recoil -= time.delta_secs();
     }
+    if game.dry > 0.0 {
+        game.dry = (game.dry - time.delta_secs()).max(0.0);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -189,9 +192,9 @@ pub(crate) fn shoot(
         return;
     }
     if game.ammo == 0 {
-        play(&mut commands, &sfx.click, 0.8, 1.0); // boş tetik
-        play(&mut commands, &sfx.reload_open, 0.8, 1.0);
-        game.start_reload();
+        // boş tetik: yalnız tık sesi + küçük silah seğirmesi; doldurma oyuncudan gelir
+        play(&mut commands, &sfx.click, 0.8, 1.0);
+        game.dry = 0.12;
         return;
     }
     let Some(cursor) = cursor else { return };
@@ -455,8 +458,10 @@ pub(crate) fn view_gun(
     let sway = Vec3::new((st.t * 1.3).sin() * 0.004, (st.t * 2.1).sin() * 0.003, 0.0);
     let walk = if game.moving { Vec3::new((st.t * 4.5).sin() * 0.012, -(st.t * 9.0).sin().abs() * 0.012, 0.0) } else { Vec3::ZERO };
 
-    let mut pos = base + st.offset + sway + walk + Vec3::new(0.0, st.kick * 0.03, st.kick * 0.09);
-    let mut rot = st.aim * Quat::from_rotation_x(st.kick * 0.55) * Quat::from_rotation_z(-st.kick * 0.08);
+    // boş tetik seğirmesi (namlu ışığı yok): kısa, küçük bir geri-ileri hareket
+    let twitch = (game.dry / 0.12 * PI).sin().max(0.0);
+    let mut pos = base + st.offset + sway + walk + Vec3::new(0.0, st.kick * 0.03 + twitch * 0.004, st.kick * 0.09 + twitch * 0.012);
+    let mut rot = st.aim * Quat::from_rotation_x(st.kick * 0.55 + twitch * 0.06) * Quat::from_rotation_z(-st.kick * 0.08);
 
     // 4) şarjör: kalk (0-0.25), silindir açık + kovanlar düşer (0.25-0.75), kapan ve in (0.75-1)
     let mut swing = 0.0;
