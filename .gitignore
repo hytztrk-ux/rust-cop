@@ -1,1 +1,4 @@
 /target
+test_log.txt
+tools/backup/main.rs.orig
+shot*.png
