@@ -1,0 +1,21 @@
+[package]
+name = "rust_cop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bevy = "0.16"
+
+# Kendi kodumuz hizli derlensin, Bevy ise optimize calissin
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Oyuncuya verilecek surum: cargo build --release (ya da cargo run --release)
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+debug = false
