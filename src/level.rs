@@ -447,7 +447,111 @@ pub(crate) fn build_level() -> (Vec<Vec<Placed>>, Vec<Vec<Placed>>) {
         clear_path(&path, &mut stops, &mut ambush);
     }
     clear_path(&path, &mut stops, &mut ambush);
+    separate_civilians(&mut stops, &ambush, &static_boxes);
     (stops, ambush)
+}
+
+/// Sivili kameraya göre yana kaydırır: hiçbir düşmanla (bütün konumlarıyla) MIN_SEP_DEG + 1 dereceden
+/// yakın olmasın. En küçük kaymayı seçer; sivil ekranda kalır ve kutuların içine girmez.
+fn separate_civilians(stops: &mut [Vec<Placed>], ambush: &[Vec<Placed>], static_boxes: &[(Vec3, Vec3, Color)]) {
+    let chest = Vec3::Y * 1.0;
+    for si in 0..stops.len() {
+        let cam = STOPS[si].cam;
+        let look_dir = STOPS[si].look - cam;
+        let (_, right) = stop_axes(si);
+        let enemies: Vec<Vec3> = stops[si]
+            .iter()
+            .chain(ambush[si].iter())
+            .filter(|p| p.kind == Kind::Enemy)
+            .flat_map(|p| enemy_positions(si, p))
+            .collect();
+        let cover_boxes: Vec<(Vec3, Vec3)> = stops[si].iter().chain(ambush[si].iter()).flat_map(|p| p.covers.iter().map(|(c, s, _)| (*c, *s * 0.5))).collect();
+        for i in 0..stops[si].len() {
+            if stops[si][i].kind != Kind::Civilian {
+                continue;
+            }
+            let home = stops[si][i].home;
+            let ok = |h: Vec3| {
+                enemies.iter().all(|q| angular_sep_deg(cam, h + chest, *q + chest) >= MIN_SEP_DEG + 1.0)
+                    && in_view(cam, look_dir, h + Vec3::Y * 1.2, 0.72)
+                    && !static_boxes.iter().any(|(c, s, _)| overlaps(h, *c, *s * 0.5))
+                    && !cover_boxes.iter().any(|(c, hs)| overlaps(h, *c, *hs))
+            };
+            if ok(home) {
+                continue;
+            }
+            // yanal (sağ) ve derinlik (ileri) kaymalarından en küçük toplam kaymayı seç
+            let (fwd, _) = stop_axes(si);
+            let mut cands: Vec<(f32, Vec3)> = Vec::new();
+            for k in -16..=16 {
+                for m in -8..=8 {
+                    let (l, d) = (0.25 * k as f32, 0.5 * m as f32);
+                    cands.push((l.abs() + d.abs(), home + right * l + fwd * d));
+                }
+            }
+            cands.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            let best = cands.iter().find(|(_, h)| ok(*h)).map(|(_, h)| *h);
+            if let Some(h) = best {
+                eprintln!("sivil kaydirildi: stop={} s{} {:.2?} -> {:.2?}", si + 1, i, home, h);
+                let sp = &STOPS[si].spawns[i];
+                stops[si][i] = place(si, i, sp, h);
+            } else {
+                eprintln!("UYARI: sivil icin uygun konum bulunamadi: stop={} s{}", si + 1, i);
+            }
+        }
+    }
+}
+
+/// Sivil ile düşman arasındaki en küçük açı (derece). Altında kalırsa aynı nişan hattında sayılır:
+/// düşmana ateş ederken öndeki sivile isabet eder, bu insan oyuncuya haksızlık olur.
+pub(crate) const MIN_SEP_DEG: f32 = 6.0;
+
+/// Kameradan bakınca iki dünya noktası arasındaki açı (derece). Noktalar göğüs hizasında verilir.
+pub(crate) fn angular_sep_deg(cam: Vec3, a: Vec3, b: Vec3) -> f32 {
+    let da = (a - cam).normalize_or_zero();
+    let db = (b - cam).normalize_or_zero();
+    da.dot(db).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Bir düşmanın nişan alınabilir olduğu bütün konumlar: siper, çıkış yolu, ev ve nişan alırkenki yan adım.
+fn enemy_positions(stop: usize, p: &Placed) -> Vec<Vec3> {
+    let (_, right) = stop_axes(stop);
+    let mut v = Vec::new();
+    for k in 0..=4 {
+        v.push(p.cover.lerp(p.home, k as f32 / 4.0));
+    }
+    v.push(p.home + right * 0.35);
+    v.push(p.home - right * 0.35);
+    v
+}
+
+/// Açılışta her durak için sivil–düşman çiftlerini denetler; eşiğin altındakileri `SEP` satırı olarak döndürür.
+pub(crate) fn validate_separation(stops: &[Vec<Placed>], ambush: &[Vec<Placed>]) -> Vec<String> {
+    let mut out = Vec::new();
+    let chest = Vec3::Y * 1.0;
+    for si in 0..stops.len() {
+        let cam = STOPS[si].cam;
+        let all: Vec<(&str, usize, &Placed)> = stops[si]
+            .iter()
+            .enumerate()
+            .map(|(i, p)| ("s", i, p))
+            .chain(ambush[si].iter().enumerate().map(|(i, p)| ("a", i, p)))
+            .collect();
+        for (ct, ci, civ) in all.iter().filter(|(_, _, p)| p.kind == Kind::Civilian) {
+            for (et, ei, en) in all.iter().filter(|(_, _, p)| p.kind == Kind::Enemy) {
+                let worst = enemy_positions(si, en)
+                    .iter()
+                    .map(|q| angular_sep_deg(cam, civ.home + chest, *q + chest))
+                    .fold(f32::MAX, f32::min);
+                if worst < MIN_SEP_DEG {
+                    let line = format!("SEP stop={} civ={}{} enemy={}{} deg={:.1}", si + 1, ct, ci, et, ei, worst);
+                    eprintln!("UYARI: sivil ve dusman ayni nisan hattinda: {}", line);
+                    out.push(line);
+                }
+            }
+        }
+    }
+    out
 }
 
 #[derive(Resource)]

@@ -41,6 +41,9 @@ mod world;
 
 fn main() {
     let (stops, ambush) = build_level();
+    // sivil–düşman nişan hattı denetimi (bot modunda test_log.txt'ye de yazılır)
+    let sep_lines = validate_separation(&stops, &ambush);
+    let bot_on = std::env::var("RUSTCOP_BOT").is_ok();
     App::new()
         .add_plugins(
             DefaultPlugins
@@ -64,7 +67,7 @@ fn main() {
         .insert_resource(FrameCap(frame_cap()))
         .insert_resource(Level { stops, ambush })
         .init_resource::<Game>()
-        .insert_resource(Bot { on: std::env::var("RUSTCOP_BOT").is_ok(), ..default() })
+        .insert_resource(Bot { on: bot_on, log: if bot_on { sep_lines } else { Vec::new() }, ..default() })
         .init_resource::<Walls>()
         .add_systems(Startup, (setup, setup_gizmos))
         .add_systems(PostStartup, collect_walls)

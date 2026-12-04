@@ -41,6 +41,8 @@ pub(crate) fn actor_ai(
     let now = time.elapsed_secs();
     let mut shooters = actors.iter().filter(|(_, a, _, _)| matches!(a.state, State::Aiming | State::Firing)).count();
     let right = *cam.right();
+    // sivil konumları: yürüyerek gelen düşman siville aynı nişan hattına girmesin
+    let civs: Vec<Vec3> = actors.iter().filter(|(_, a, _, _)| a.kind == Kind::Civilian && a.state != State::Dying).map(|(_, _, t, _)| t.translation).collect();
     for (entity, mut a, mut tf, mut vis) in &mut actors {
         a.t += dt;
         a.life += dt;
@@ -89,7 +91,8 @@ pub(crate) fn actor_ai(
                         for side in [slot, 0.0, -1.0, 1.0, -2.0, 2.0] {
                             let cand = base + f * dist + right * side * 1.5;
                             let free = !walls.0.iter().any(|(c, h)| overlaps(cand, *c, *h));
-                            if free && actor_visible(&walls, cam, cand) {
+                            let clear_of_civ = civs.iter().all(|c| angular_sep_deg(cam.translation, *c + Vec3::Y, cand + Vec3::Y) >= MIN_SEP_DEG + 1.0);
+                            if free && clear_of_civ && actor_visible(&walls, cam, cand) {
                                 target = cand;
                                 break 'search;
                             }
