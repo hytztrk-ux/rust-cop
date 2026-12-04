@@ -23,14 +23,14 @@
 ---
 
 <p align="center">
-  <img src="assets/screens/gameplay.gif" alt="5. bölgedeki araba, birkaç kurşun fazla yedikten sonra: yanıyor, bir lastiği inik, aynası kopmuş" width="760">
+  <img src="assets/screens/gameplay.gif" alt="1. bölge: düşmanlar ortaya çıkıyor, bir varil ikisini birden uçuruyor, skor ikaz şeritli HUD'da artıyor. 5. bölge: mavi sedan tütmeye başlıyor, revolver doluyor ve araba alev alıyor" width="760">
 </p>
 
 ## Neden bakmalı?
 
 - **Nereden vurursanız oradan dağılan bir araba.** Cam, far, lastik, ayna ve kapılar ayrı ayrı gider; sonra duman, ardından alev, en sonunda da arkasına saklananlarla birlikte büyük bir gümbürtü.
 - **Kalabalığı seven variller.** Üç tane var; etrafında ne kadar çok düşman toplanırsa o kadar çok puan.
-- **Bölümü baştan sona oynayan bir test botu.** Sizinle aynı kod yolundan nişan alır, her kareyi not eder. Son koşu: 58,8 saniyede bitti, 36 atışın 36'sı isabet, ortalama 238 FPS civarı.
+- **Bölümü baştan sona oynayan bir test botu.** Sizinle aynı kod yolundan nişan alır, her kareyi not eder. Son koşu: 58,8 saniyede bitti, 37 atışın 37'si isabet, ortalama 238 FPS civarı.
 - **Rust'la gerçekten yapılan bir oyun.** Düzenli çalışılıyor, iş açıkta gösteriliyor; aşağıda da "Rust'la oyun yapılır mı?" sorusuna dolambaçsız bir cevap var.
 
 ## Oyna
@@ -51,13 +51,32 @@ cargo run --release
 |---|---|
 | Nişan | Fare |
 | Ateş | Sol tık |
-| Şarjör değiştir | Sağ tık, `R` ya da ekranın kenarına ateş |
+| Şarjör değiştir | Sağ tık, `R` ya da ekranın kenarına ateş (boş silah yalnızca tık eder; kendiliğinden dolmaz) |
 | Duraklat | `Esc` |
 | Sonuç / oyun bitti ekranından devam | Sol tık |
 
+## 0.1.0-beta.1'de yeni neler var
+
+- **Yepyeni bir araba.** 5. bölgedeki sedan artık kademe kademe dağılıyor: kaput, bagaj, kapılar, tamponlar, lastikler ve tavan; geriye yalnızca yanmış bir enkaz kalıyor.
+- **Gardırobu olan karakterler.** Renkli kıyafetler, yüzler ve aksesuarlar. Siviller baret ve fosforlu yelekle ya da şapka ve çantayla geliyor; "onu vurma" demek artık çok daha kolay.
+- **Şarjör artık sizin işiniz.** Boş silah hüzünlü küçük bir tık sesiyle boşa tetik çeker. Şarjörü sağ tık, `R` ya da ekranın kenarına ateşle değiştirin.
+- **Baştan sona yeni görünüm.** HUD, giriş, duraklatma ve ayarlar ekranları ikaz şeritleri ve pas turuncusu çerçevelerle; mermi için fişekler, can için rozetler.
+
+## Ekran görüntüleri
+
 <p align="center">
-  <img src="assets/screens/title.png" alt="Giriş ekranı" width="49%">
-  <img src="assets/screens/settings.png" alt="Ayarlar ekranı" width="49%">
+  <img src="assets/screens/title.png" alt="Giriş ekranı: rozet logo, pas turuncusu ve sarı RUST COP yazısı, ikaz şeritleri" width="49%">
+  <img src="assets/screens/hud.png" alt="Oyun içi HUD: skor, bölge sayacı, rozet canlar ve altı fişek" width="49%">
+</p>
+
+<p align="center">
+  <img src="assets/screens/characters_closeup.png" alt="Yakın çekim: şapkalı, çantalı bir sivil ve fötr şapkalı, güneş gözlüklü bir düşman" width="49%">
+  <img src="assets/screens/characters_civilian.png" alt="Baretli, fosforlu yelekli, elleri havada bir sivil; varilin yanındaki düşmanların arasında" width="49%">
+</p>
+
+<p align="center">
+  <img src="assets/screens/car.png" alt="5. bölgedeki sedan, henüz tek parça" width="49%">
+  <img src="assets/screens/car_damaged.png" alt="Aynı sedan birkaç kurşun sonra: tütüyor, parçaları kopmuş, revolver şarjör değiştiriyor" width="49%">
 </p>
 
 ---
@@ -69,7 +88,7 @@ cargo run --release
 Rust Cop'un örnek aldığı ve ilham kaynağı olan oyun Sega'nın *Virtua Cop 2*'si: oyun sizi sabit bir yol boyunca taşır, her bölgede durur; siz de silahlı adamları onlar size ateş etmeden vurursunuz, aralarındaki sivillere isabet ettirmeden. Bu, bir hayranın saygı duruşu. Kodun tamamı özgün, Sega oyunlarından hiçbir şey alınmadı; projenin Sega ile bir bağı yoktur ve Sega tarafından onaylanmamıştır.
 
 - **Beş bölge, tek liman bölümü.** Kamera düz renkli, low-poly bir limanda ray üzerinde ilerler; bölgedeki bütün düşmanlar düşünce yoluna devam eder.
-- **Altı mermili revolver.** Şarjör değiştirmek biraz zaman alır. Boş silahla tetiğe basınca şarjör kendiliğinden değişmeye başlar.
+- **Altı mermili revolver.** Şarjör değiştirmek biraz zaman alır ve bunu sizin istemeniz gerekir: boş silahla tetiğe basınca yalnızca tık sesi gelir.
 - **Vuruş bölgeleri.** Kafa, gövde, kollar-bacaklar ve silah ayrı hedeflerdir. Kafadan vuruş 500 puan; gövde ya da kol-bacak vuruşu 100 ile 400 arası, ne kadar erken ateş ederseniz o kadar çok.
 - **Justice Shot.** Silahı düşmanın elinden vurup düşürmek 1.000 puan getirir, üstüne de vicdan rahatlığı.
 - **Siviller.** Birini vurmak 500 puana ve bir cana mal olur.
@@ -128,8 +147,8 @@ Son koşu, release derleme:
 | | |
 |---|---|
 | Sonuç | bölüm 58,8 saniyede bitti |
-| Skor | 39.550 |
-| İsabet | 36 atışın 36'sı hedefte |
+| Skor | 42.000 |
+| İsabet | 37 atışın 37'si hedefte |
 | Kare hızı | ortalama 238 FPS civarı, 240 FPS sınırı, 33 ms'yi aşan kare yok |
 | Donanım | NVIDIA GeForce RTX 4050 Laptop GPU, Vulkan, Windows 11 |
 
@@ -165,7 +184,7 @@ Bu proje biraz da bu soruyu cevaplamak için var; cevap şu an şurada duruyor.
 <br>
 
 - **Tek bölüm.** Beş bölgeli liman; test botu bir dakikadan kısa sürede bitiriyor.
-- **Karakterler geçiş sürecinde.** Animasyonlu mankenlere taşınıyorlar, yer yer yarım görünüyorlar.
+- **Yüzler yakın çekim için.** Gözler ve kaşlar yalnızca yakından okunuyor; limanın öbür ucundan bir yüz birkaç pikselden ibaret.
 - **Denendiği kadarıyla yalnız Windows.** Bevy Linux ve macOS'u destekliyor ama oyunu orada henüz deneyen olmadı.
 - **Menüler yalnızca Türkçe.** HUD İngilizce.
 - **Yalnız fare.** Gamepad ve ışın tabancası desteği yok.
@@ -179,7 +198,7 @@ Bu proje biraz da bu soruyu cevaplamak için var; cevap şu an şurada duruyor.
 
 Planlanan, henüz yapılmayan:
 
-- Animasyonlu karakterlerin tamamlanması
+- Daha akıcı karakter animasyonu: yana adım, yukarı ve aşağı nişan
 - Menüler için dil seçeneği, önce İngilizce
 - Kombo puanlama
 - Daha fazla düşman türü ve daha fazla bölüm
@@ -190,6 +209,6 @@ Planlanan, henüz yapılmayan:
 
 ---
 
-Issue ve pull request'ler Türkçe ya da İngilizce olarak memnuniyetle karşılanır; lütfen değişiklikten önce ve sonra test botunu çalıştırıp iki sonucu da ekleyin. Rust Cop [MIT](LICENSE) lisansıyla yayımlanıyor.
+Issue ve pull request'ler Türkçe ya da İngilizce olarak memnuniyetle karşılanır. Rust Cop [MIT](LICENSE) lisansıyla yayımlanıyor.
 
 <p align="center"><sub>Kara bayrak altında çalışan küçük bir bağımsız oyun stüdyosu: <a href="https://www.blackflagbytes.com">BlackFlagBytes</a>.</sub></p>

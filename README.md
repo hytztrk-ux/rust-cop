@@ -23,14 +23,14 @@
 ---
 
 <p align="center">
-  <img src="assets/screens/gameplay.gif" alt="The car at area 5 after a few too many hits: on fire, one tyre flat, a mirror gone" width="760">
+  <img src="assets/screens/gameplay.gif" alt="Area 1: enemies step out, a barrel blows two of them away and the score ticks up in the hazard-stripe HUD. Area 5: the blue sedan starts smoking, the revolver reloads, and the car catches fire" width="760">
 </p>
 
 ## Why look at this?
 
 - **A car that comes apart where you hit it.** Glass, lights, tyres, mirrors and doors each break on their own, then it smokes, burns and goes up with everyone behind it.
 - **Barrels that reward crowds.** Three of them, and the more enemies stand around one, the better it pays.
-- **A test bot that plays the whole level** through the same code path as you and writes down every frame. Latest run: cleared in 58.8 s, 36 of 36 shots on target, about 238 FPS.
+- **A test bot that plays the whole level** through the same code path as you and writes down every frame. Latest run: cleared in 58.8 s, 37 of 37 shots on target, about 238 FPS.
 - **A game built in Rust for real**, by a studio that is working on it steadily and showing the work in the open, including a straight answer to "should you make a game in Rust?" further down.
 
 ## Play it
@@ -51,13 +51,32 @@ The first build compiles Bevy and takes several minutes. Run it from the reposit
 |---|---|
 | Aim | Mouse |
 | Shoot | Left mouse button |
-| Reload | Right mouse button, `R`, or shoot at the edge of the screen |
+| Reload | Right mouse button, `R`, or shoot at the edge of the screen (an empty gun only clicks; there is no automatic reload) |
 | Pause | `Esc` |
 | Continue after results / game over | Left mouse button |
 
+## What's new in 0.1.0-beta.1
+
+- **A brand-new car.** The sedan at area 5 now falls apart stage by stage: bonnet, boot, doors, bumpers, tyres and roof, until all that is left is a burnt wreck.
+- **Characters with a wardrobe.** Coloured clothes, faces and accessories. Civilians turn up in a hard hat and hi-vis, or a cap and a bag, which makes "do not shoot that one" a lot easier.
+- **Reloading is your job now.** An empty gun just dry-fires with a sad little click. Reload with the right mouse button, `R`, or a shot at the edge of the screen.
+- **A whole new look.** HUD, title, pause and settings screens in hazard stripes and rust-orange frames, with cartridges for ammo and badges for lives.
+
+## Screenshots
+
 <p align="center">
-  <img src="assets/screens/title.png" alt="Title screen" width="49%">
-  <img src="assets/screens/settings.png" alt="Settings screen" width="49%">
+  <img src="assets/screens/title.png" alt="Title screen: badge logo, RUST COP in rust orange and yellow, hazard stripes" width="49%">
+  <img src="assets/screens/hud.png" alt="In-game HUD: score, area counter, badge lives and six cartridges" width="49%">
+</p>
+
+<p align="center">
+  <img src="assets/screens/characters_closeup.png" alt="Close-up: a civilian in a cap with a bag next to an enemy in a fedora and sunglasses" width="49%">
+  <img src="assets/screens/characters_civilian.png" alt="A civilian in a hard hat and hi-vis with his hands up, between enemies near a barrel" width="49%">
+</p>
+
+<p align="center">
+  <img src="assets/screens/car.png" alt="The sedan at area 5, still in one piece" width="49%">
+  <img src="assets/screens/car_damaged.png" alt="The same sedan a few hits later: smoking, panels torn off, the revolver mid-reload" width="49%">
 </p>
 
 ---
@@ -69,7 +88,7 @@ The first build compiles Bevy and takes several minutes. Run it from the reposit
 Rust Cop takes its reference and inspiration from Sega's *Virtua Cop 2*: the game carries you along a fixed path, stops at each area, and you shoot the armed men before they shoot you, without hitting the civilians among them. It is a fan-made homage. All code is original and nothing is taken from the Sega games; the project is not affiliated with or endorsed by Sega.
 
 - **Five areas, one harbour level.** The camera rides a rail through a flat-shaded, low-poly harbour and moves on once every enemy in the area is down.
-- **Revolver, six rounds.** Reloading takes a moment. Pulling the trigger on an empty gun starts a reload.
+- **Revolver, six rounds.** Reloading takes a moment, and you have to ask for it: pulling the trigger on an empty gun only clicks.
 - **Hit zones.** Head, body, limbs and the gun are separate targets. A head shot is worth 500 points; a body or limb hit 100 to 400, more the earlier you fire.
 - **Justice Shot.** Shoot the gun out of an enemy's hand for 1,000 points and a clear conscience.
 - **Civilians.** Hitting one costs 500 points and a life.
@@ -128,8 +147,8 @@ Latest run, release build:
 | | |
 |---|---|
 | Result | level cleared in 58.8 s |
-| Score | 39,550 |
-| Accuracy | 36 of 36 shots on target |
+| Score | 42,000 |
+| Accuracy | 37 of 37 shots on target |
 | Frame rate | about 238 FPS average, 240 FPS cap, no frame over 33 ms |
 | Hardware | NVIDIA GeForce RTX 4050 Laptop GPU, Vulkan, Windows 11 |
 
@@ -165,7 +184,7 @@ This project exists partly to answer that, so here is where the answer stands.
 <br>
 
 - **One level.** The harbour with five areas; the test bot clears it in under a minute.
-- **Characters are in transition.** They are moving to animated mannequins and look unfinished in places.
+- **Faces are for close-ups.** Eyes and brows only read up close; from across the harbour a face is a couple of pixels.
 - **Windows only, as far as testing goes.** Bevy supports Linux and macOS, but nobody has tried this game there yet.
 - **Menus in Turkish only.** The HUD is in English.
 - **Mouse only.** No gamepad and no light-gun support.
@@ -179,7 +198,7 @@ This project exists partly to answer that, so here is where the answer stands.
 
 Planned, not done yet:
 
-- Finished animated characters
+- Smoother character animation: strafing, and aiming up and down
 - A language option for the menus, starting with English
 - Combo scoring
 - More enemy types and more levels
@@ -190,6 +209,6 @@ Planned, not done yet:
 
 ---
 
-Issues and pull requests are welcome, in English or Turkish; please run the test bot before and after a change and include both results. Rust Cop is released under the [MIT](LICENSE) licence.
+Issues and pull requests are welcome, in English or Turkish. Rust Cop is released under the [MIT](LICENSE) licence.
 
 <p align="center"><sub>Made at <a href="https://www.blackflagbytes.com">BlackFlagBytes</a>, a small indie game studio under a black flag.</sub></p>
