@@ -1,4 +1,7 @@
-param([string]$out = "shot.png", [int]$wait = 6, [switch]$keep)
+param([string]$out = "shot.png", [int]$wait = 6, [switch]$keep, [string]$screen = "")
+# -screen settings -> RUSTCOP_SCREEN=settings (yalnız debug derlemede ayarlar ekranı doğrudan açılır)
+if ($screen) { $env:RUSTCOP_SCREEN = $screen } else { Remove-Item Env:\RUSTCOP_SCREEN -ErrorAction SilentlyContinue }
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) $out)) | Out-Null
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;

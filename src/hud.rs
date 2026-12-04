@@ -311,6 +311,7 @@ pub(crate) fn follow_crosshair(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut game: ResMut<Game>,
     bot: Res<Bot>,
+    settings: Res<GameSettings>,
     time: Res<Time>,
     cam: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     parts: Query<(&Part, &GlobalTransform)>,
@@ -338,8 +339,12 @@ pub(crate) fn follow_crosshair(
     }
     let k = (game.recoil / 0.09).clamp(0.0, 1.0);
     let busy = game.reload_t > 0.0 || game.ammo == 0;
-    let spread = 7.0 + k * 12.0 + if game.moving { 3.0 } else { 0.0 } + if busy { 6.0 } else { 0.0 };
-    let len = 9.0;
+    // nişangâh boyutu ayarı (1.0 = eski boyut)
+    let sz = settings.crosshair;
+    let spread = (7.0 + k * 12.0 + if game.moving { 3.0 } else { 0.0 } + if busy { 6.0 } else { 0.0 }) * sz;
+    let len = 9.0 * sz;
+    let th = (2.0 * sz).max(1.0);
+    let dot_r = (2.0 * sz).max(1.0);
     let color = if busy {
         Color::srgba(0.7, 0.7, 0.7, 0.5)
     } else if over_enemy {
@@ -349,10 +354,10 @@ pub(crate) fn follow_crosshair(
     };
     for (l, mut n, mut bg) in &mut lines {
         let (x, y, w, h) = match l.0 {
-            0 => (c.x - 1.0, c.y - spread - len, 2.0, len),
-            1 => (c.x - 1.0, c.y + spread, 2.0, len),
-            2 => (c.x - spread - len, c.y - 1.0, len, 2.0),
-            _ => (c.x + spread, c.y - 1.0, len, 2.0),
+            0 => (c.x - th * 0.5, c.y - spread - len, th, len),
+            1 => (c.x - th * 0.5, c.y + spread, th, len),
+            2 => (c.x - spread - len, c.y - th * 0.5, len, th),
+            _ => (c.x + spread, c.y - th * 0.5, len, th),
         };
         n.left = Val::Px(x);
         n.top = Val::Px(y);
@@ -361,8 +366,10 @@ pub(crate) fn follow_crosshair(
         bg.0 = color;
     }
     if let Ok((mut n, mut bg)) = dot.single_mut() {
-        n.left = Val::Px(c.x - 2.0);
-        n.top = Val::Px(c.y - 2.0);
+        n.left = Val::Px(c.x - dot_r);
+        n.top = Val::Px(c.y - dot_r);
+        n.width = Val::Px(dot_r * 2.0);
+        n.height = Val::Px(dot_r * 2.0);
         bg.0 = color;
     }
     // isabet işareti

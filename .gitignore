@@ -4,3 +4,5 @@ tools/backup/main.rs.orig
 shot*.png
 test_log_run*.txt
 err.txt
+settings.cfg
+run_status.txt

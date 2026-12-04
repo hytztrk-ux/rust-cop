@@ -33,7 +33,9 @@ mod enemy;
 mod fx;
 mod hud;
 mod level;
+mod menu;
 mod rail;
+mod settings;
 mod state;
 mod textures;
 mod visibility;
@@ -45,6 +47,8 @@ fn main() {
     // sivil–düşman nişan hattı denetimi (bot modunda test_log.txt'ye de yazılır)
     let sep_lines = validate_separation(&stops, &ambush);
     let bot_on = std::env::var("RUSTCOP_BOT").is_ok();
+    // oyuncu ayarları (settings.cfg); bot kipi dosyayı yok sayar, hep varsayılanlarla oynar
+    let settings = if bot_on { GameSettings::default() } else { GameSettings::load() };
     App::new()
         .add_plugins(
             DefaultPlugins
@@ -55,6 +59,7 @@ fn main() {
                         cursor_options: CursorOptions { visible: false, ..default() },
                         // ölçüm için: RUSTCOP_NOVSYNC=1 -> dikey eşitleme kapalı (GPU payını görmek için)
                         present_mode: present_mode(),
+                        mode: settings.window_mode(),
                         ..default()
                     }),
                     ..default()
@@ -65,7 +70,12 @@ fn main() {
         .insert_resource(ClearColor(Color::srgb(0.55, 0.75, 0.95)))
         // gölgeler serin mavi, güneş sıcak: sıcak/soğuk karşıtlığı
         .insert_resource(AmbientLight { color: Color::srgb(0.72, 0.8, 1.0), brightness: 760.0, ..default() })
-        .insert_resource(FrameCap(frame_cap()))
+        // ortam değişkenleri (RUSTCOP_FPS_CAP / RUSTCOP_NOVSYNC) ayar dosyasından üstündür
+        .insert_resource(FrameCap(effective_frame_cap(&settings)))
+        .insert_resource(global_volume(&settings))
+        .insert_resource(MenuState::new(bot_on))
+        .init_resource::<Aim>()
+        .insert_resource(settings)
         .insert_resource(Level { stops, ambush })
         .init_resource::<Game>()
         .insert_resource(Bot { on: bot_on, log: if bot_on { sep_lines } else { Vec::new() }, ..default() })
@@ -76,7 +86,11 @@ fn main() {
         .add_systems(
             Update,
             (
-                (camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, animate_rigs, enemy_fx, bot_report).chain(),
+                // oyun zinciri yalnız oynarken çalışır (menü/duraklatmada girdi ve mantık durur)
+                (apply_shake_setting, camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, animate_rigs, enemy_fx, bot_report)
+                    .chain()
+                    .run_if(playing),
+                title_camera,
                 draw_lockon,
                 blast_fx,
                 flying,
@@ -92,8 +106,15 @@ fn main() {
                 hud_reload,
                 hud_icons,
                 damage_overlay,
-                phase_control,
+                phase_control.run_if(playing),
             ),
+        )
+        // göreli nişan: oyun sistemleri imleci okumadan önce
+        .add_systems(PreUpdate, aim_input.after(bevy::input::InputSystem))
+        // menüler oyun sistemlerinden sonra: menü tıklaması aynı karede ateş sayılmaz
+        .add_systems(
+            PostUpdate,
+            (escape_key, menu_buttons, sliders, build_menus, results_button, refresh_values, screen_effects, hud_visibility, apply_settings).chain(),
         )
         .add_systems(Last, frame_limiter)
         .run();
