@@ -10,6 +10,7 @@ pub(crate) use crate::enemy::*;
 pub(crate) use crate::fx::*;
 pub(crate) use crate::hud::*;
 pub(crate) use crate::level::*;
+pub(crate) use crate::mannequin::*;
 pub(crate) use crate::menu::*;
 pub(crate) use crate::rail::*;
 pub(crate) use crate::settings::*;

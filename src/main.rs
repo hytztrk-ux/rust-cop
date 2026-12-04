@@ -34,6 +34,7 @@ mod enemy;
 mod fx;
 mod hud;
 mod level;
+mod mannequin;
 mod menu;
 mod rail;
 mod settings;
@@ -84,12 +85,15 @@ fn main() {
         .add_event::<BarrelHit>()
         .add_event::<CarHit>()
         .add_systems(Startup, (setup, setup_gizmos, setup_barrels, setup_car))
+        .add_systems(Update, mannequin_ready)
+        // manken: kollar animasyondan sonra, dönüşüm yayılımından önce (eller yukarı)
+        .add_systems(PostUpdate, mannequin_pose.after(bevy::app::Animation).before(bevy::transform::TransformSystem::TransformPropagate))
         .add_systems(PostStartup, (collect_walls, car_walls.after(collect_walls)))
         .add_systems(
             Update,
             (
                 // oyun zinciri yalnız oynarken çalışır (menü/duraklatmada girdi ve mantık durur)
-                (apply_shake_setting, camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, car_damage, car_tick, animate_rigs, enemy_fx, bot_report)
+                (apply_shake_setting, camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, car_damage, car_tick, animate_mannequins, enemy_fx, bot_report)
                     .chain()
                     .run_if(playing),
                 title_camera,

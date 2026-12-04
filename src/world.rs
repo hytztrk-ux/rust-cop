@@ -189,15 +189,19 @@ pub(crate) fn setup(
     game: Res<Game>,
     level: Res<Level>,
     assets: Res<AssetServer>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
     let mut tex = load_textures(&assets);
     let m = &mut materials;
-    // kumaş: mat, hafif parlak; deri ve gözlük parlak
-    let cloth = |m: &mut Assets<StandardMaterial>, c: Color| m.add(StandardMaterial { base_color: c, perceptual_roughness: 0.78, reflectance: 0.35, ..default() });
+    // manken renkleri: mat, düz (SUPERHOT tarzı). (gövde M_Main, eklemler M_Joints, aksesuar)
+    // düşmanlar sıcak (kızıl / turuncu / kehribar), siviller açık soğuk mavi-beyaz: "vurma" hemen okunsun
+    // hafif öz ışıma: gölgede de renk okunur. DİKKAT: emissive_exposure_weight varsayılan 0 -> öz ışıma pozlamadan
+    // etkilenmez, değer doğrudan ekran doğrusal birimi (220 denendi: figürler bembeyaz parladı). 0.08 = ~%8 kendi rengi.
+    let cloth = |m: &mut Assets<StandardMaterial>, c: Color| m.add(StandardMaterial { base_color: c, emissive: c.to_linear() * 0.08, perceptual_roughness: 0.88, reflectance: 0.22, ..default() });
     let outfits = vec![
-        (cloth(m, Color::srgb(0.13, 0.19, 0.4)), cloth(m, Color::srgb(0.1, 0.11, 0.17)), cloth(m, Color::srgb(0.72, 0.08, 0.1))),
-        (cloth(m, Color::srgb(0.5, 0.14, 0.09)), cloth(m, Color::srgb(0.18, 0.18, 0.21)), cloth(m, Color::srgb(0.93, 0.93, 0.88))),
-        (cloth(m, Color::srgb(0.18, 0.38, 0.22)), cloth(m, Color::srgb(0.27, 0.23, 0.18)), cloth(m, Color::srgb(0.88, 0.72, 0.14))),
+        (cloth(m, Color::srgb(0.78, 0.09, 0.07)), cloth(m, Color::srgb(0.07, 0.06, 0.06)), cloth(m, Color::srgb(0.05, 0.05, 0.06))),
+        (cloth(m, Color::srgb(0.95, 0.42, 0.06)), cloth(m, Color::srgb(0.22, 0.11, 0.05)), cloth(m, Color::srgb(0.26, 0.13, 0.06))),
+        (cloth(m, Color::srgb(0.95, 0.72, 0.1)), cloth(m, Color::srgb(0.6, 0.08, 0.05)), cloth(m, Color::srgb(0.7, 0.1, 0.06))),
     ];
     let puff_tex = images.add(puff_image());
     let fade = |m: &mut Assets<StandardMaterial>, c: Color, n: usize| -> Vec<Handle<StandardMaterial>> {
@@ -216,7 +220,7 @@ pub(crate) fn setup(
             .collect()
     };
     let art = Art {
-        body: body_meshes(&mut meshes),
+        man: mannequin_art(&assets, &mut graphs, &mut meshes),
         gun: meshes.add(pistol_mesh()),
         flash: meshes.add(ell(Vec3::new(0.055, 0.12, 0.055), 10)),
         spark: meshes.add(Cuboid::new(0.012, 0.012, 0.1)),
@@ -225,12 +229,6 @@ pub(crate) fn setup(
         quad: meshes.add(Rectangle::new(1.0, 1.0)),
         tracer: meshes.add(Cuboid::new(0.014, 0.014, 1.0)),
         skin: m.add(StandardMaterial { base_color: Color::srgb(0.9, 0.64, 0.48), perceptual_roughness: 0.55, reflectance: 0.4, ..default() }),
-        hair_m: m.add(StandardMaterial { base_color: Color::srgb(0.1, 0.07, 0.05), perceptual_roughness: 0.6, ..default() }),
-        black: flat(m, Color::srgb(0.04, 0.04, 0.05)),
-        leather: m.add(StandardMaterial { base_color: Color::srgb(0.05, 0.04, 0.035), perceptual_roughness: 0.3, reflectance: 0.6, ..default() }),
-        white: cloth(m, Color::srgb(0.93, 0.93, 0.92)),
-        eye_white: m.add(StandardMaterial { base_color: Color::srgb(0.95, 0.95, 0.93), perceptual_roughness: 0.2, ..default() }),
-        shades: m.add(StandardMaterial { base_color: Color::srgb(0.02, 0.02, 0.025), perceptual_roughness: 0.08, metallic: 0.3, reflectance: 0.9, ..default() }),
         metal: m.add(StandardMaterial { base_color: Color::srgb(0.16, 0.16, 0.18), metallic: 0.85, perceptual_roughness: 0.35, ..default() }),
         // ışıklar HDR: 1'den büyük renk -> parlama (bloom)
         flash_m: m.add(StandardMaterial { base_color: Color::linear_rgb(9.0, 5.5, 1.6), unlit: true, ..default() }),
@@ -238,11 +236,10 @@ pub(crate) fn setup(
         tracer_m: m.add(StandardMaterial { base_color: Color::linear_rgb(10.0, 7.0, 3.0), unlit: true, ..default() }),
         hole_m: m.add(StandardMaterial { base_color: Color::srgb(0.06, 0.06, 0.06), perceptual_roughness: 0.9, ..default() }),
         brass: m.add(StandardMaterial { base_color: Color::srgb(0.85, 0.65, 0.25), metallic: 0.9, perceptual_roughness: 0.3, ..default() }),
-        lips: m.add(StandardMaterial { base_color: Color::srgb(0.58, 0.3, 0.26), perceptual_roughness: 0.45, ..default() }),
         smoke: fade(m, Color::srgb(0.78, 0.78, 0.76), 10),
         dust: fade(m, Color::srgb(0.66, 0.6, 0.5), 10),
         outfits,
-        civ: (cloth(m, Color::srgb(0.95, 0.95, 0.97)), cloth(m, Color::srgb(0.25, 0.38, 0.7)), cloth(m, Color::srgb(0.2, 0.45, 0.9))),
+        civ: (cloth(m, Color::srgb(0.8, 0.9, 1.0)), cloth(m, Color::srgb(0.22, 0.45, 0.9)), cloth(m, Color::srgb(0.22, 0.45, 0.9))),
     };
 
     // --- kamera: HDR, TAA, SSAO, bloom, hareket bulanıklığı, film tonlama, renk ayarı, atmosfer + sis
@@ -459,7 +456,8 @@ pub(crate) fn prewarm(commands: &mut Commands, art: &Art) {
         x += 1.0;
         let p = Placed { home: at, cover: at, kind, outfit, delay: 0.0, exit: Exit::Appear, covers: Vec::new() };
         let e = spawn_actor(commands, art, &p, 0, false);
-        commands.entity(e).remove::<(Actor, Rig)>().insert((Visibility::Visible, Lifetime(1.0)));
+        // manken sahnesi eşzamansız yüklenir: gölgelendiriciler derlensin diye biraz daha uzun kalır
+        commands.entity(e).remove::<(Actor, Rig)>().insert((Visibility::Visible, Lifetime(2.5)));
     }
     let at = Vec3::new(0.0, -2.0, 24.0);
     let items = [

@@ -49,37 +49,11 @@ pub(crate) struct Actor {
     pub(crate) fx: u8,        // efekt bayrakları: 1 = bu atışın dumanı çıktı, 2 = düşüş tozu çıktı
 }
 
-/// İnsan iskeleti: kalça, gövde, baş; iki parçalı kollar (omuz, dirsek, bilek) ve bacaklar (kalça, diz).
-/// Hepsi ayrı varlık; animasyon bunları döndürür, meshler eklemlere bağlı.
+/// Manken aktörünün sağ elindeki tabanca ve namlu ışığı (sahne kurulunca mannequin_ready doldurur).
 #[derive(Component)]
 pub(crate) struct Rig {
-    pub(crate) hips: Entity,
-    pub(crate) torso: Entity,
-    pub(crate) head: Entity,
-    pub(crate) sh: [Entity; 2], // omuz (sol, sağ)
-    pub(crate) el: [Entity; 2], // dirsek
-    pub(crate) wr: [Entity; 2], // bilek
-    pub(crate) th: [Entity; 2], // kalça eklemi (uyluk)
-    pub(crate) kn: [Entity; 2], // diz
     pub(crate) gun: Option<Entity>,
     pub(crate) flash: Option<Entity>,
-}
-
-/// Bir anlık duruş: animasyon bunu hesaplar, eklemler buna yumuşakça yaklaşır.
-#[derive(Clone, Copy)]
-pub(crate) struct Pose {
-    pub(crate) root: Quat,
-    pub(crate) lift: f32,
-    pub(crate) hips_y: f32,
-    pub(crate) hips_x: f32,
-    pub(crate) hips: Quat,
-    pub(crate) torso: Quat,
-    pub(crate) head: Quat,
-    pub(crate) sh: [Quat; 2],
-    pub(crate) el: [Quat; 2],
-    pub(crate) wr: [Quat; 2],
-    pub(crate) th: [Quat; 2],
-    pub(crate) kn: [Quat; 2],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -166,46 +140,10 @@ pub(crate) struct ViewCylinder {
     pub(crate) spin: f32,
 }
 
-/// Karakter meshleri (yumuşak gölgeli, yuvarlatılmış düşük poligon).
-pub(crate) struct BodyMeshes {
-    pub(crate) pelvis: Handle<Mesh>,
-    pub(crate) chest: Handle<Mesh>,
-    pub(crate) shoulder: Handle<Mesh>,
-    pub(crate) joint: Handle<Mesh>,
-    pub(crate) shirt: Handle<Mesh>,
-    pub(crate) tie: Handle<Mesh>,
-    pub(crate) knot: Handle<Mesh>,
-    pub(crate) lapel: Handle<Mesh>,
-    pub(crate) belt: Handle<Mesh>,
-    pub(crate) button: Handle<Mesh>,
-    pub(crate) neck: Handle<Mesh>,
-    pub(crate) head: Handle<Mesh>,
-    pub(crate) jaw: Handle<Mesh>,
-    pub(crate) hair_top: Handle<Mesh>,
-    pub(crate) hair_back: Handle<Mesh>,
-    pub(crate) long_hair: Handle<Mesh>,
-    pub(crate) ear: Handle<Mesh>,
-    pub(crate) eye: Handle<Mesh>,
-    pub(crate) pupil: Handle<Mesh>,
-    pub(crate) brow: Handle<Mesh>,
-    pub(crate) nose: Handle<Mesh>,
-    pub(crate) lips: Handle<Mesh>,
-    pub(crate) shade: Handle<Mesh>,
-    pub(crate) bridge: Handle<Mesh>,
-    pub(crate) thigh: Handle<Mesh>,
-    pub(crate) shin: Handle<Mesh>,
-    pub(crate) shoe: Handle<Mesh>,
-    pub(crate) upper_arm: Handle<Mesh>,
-    pub(crate) forearm: Handle<Mesh>,
-    pub(crate) cuff: Handle<Mesh>,
-    pub(crate) hand: Handle<Mesh>,
-    pub(crate) thumb: Handle<Mesh>,
-}
-
 /// Ortak meshler ve renkler.
 #[derive(Resource)]
 pub(crate) struct Art {
-    pub(crate) body: BodyMeshes,
+    pub(crate) man: ManArt,
     pub(crate) gun: Handle<Mesh>,
     pub(crate) flash: Handle<Mesh>,
     pub(crate) spark: Handle<Mesh>,
@@ -214,19 +152,12 @@ pub(crate) struct Art {
     pub(crate) quad: Handle<Mesh>,
     pub(crate) tracer: Handle<Mesh>,
     pub(crate) skin: Handle<StandardMaterial>,
-    pub(crate) hair_m: Handle<StandardMaterial>,
-    pub(crate) black: Handle<StandardMaterial>,
-    pub(crate) leather: Handle<StandardMaterial>,
-    pub(crate) white: Handle<StandardMaterial>,
-    pub(crate) eye_white: Handle<StandardMaterial>,
-    pub(crate) shades: Handle<StandardMaterial>,
     pub(crate) metal: Handle<StandardMaterial>,
     pub(crate) flash_m: Handle<StandardMaterial>,
     pub(crate) spark_m: Handle<StandardMaterial>,
     pub(crate) tracer_m: Handle<StandardMaterial>,
     pub(crate) hole_m: Handle<StandardMaterial>,
     pub(crate) brass: Handle<StandardMaterial>,
-    pub(crate) lips: Handle<StandardMaterial>,
     /// duman ve toz için saydamlık kademeleri (her kare malzeme değişmesin diye hazır)
     pub(crate) smoke: Vec<Handle<StandardMaterial>>,
     pub(crate) dust: Vec<Handle<StandardMaterial>>,
