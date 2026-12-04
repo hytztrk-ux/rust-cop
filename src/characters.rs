@@ -321,7 +321,7 @@ pub(crate) fn animate_rigs(
         let Ok(mut root_tf) = roots.get_mut(entity) else { continue };
         let to_cam = cam_pos - root_tf.translation;
         let yaw = to_cam.x.atan2(to_cam.z);
-        let ph = entity.index() as f32 * 0.77;
+        let ph = actor_phase(a);
         let breath = (now * 2.2 + ph).sin();
         let sway = (now * 1.1 + ph).sin();
         let mut pose = Pose {

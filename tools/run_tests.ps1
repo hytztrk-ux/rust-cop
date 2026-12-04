@@ -8,6 +8,7 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 foreach ($i in 1, 2) {
   Remove-Item test_log.txt -ErrorAction SilentlyContinue
   $env:RUSTCOP_BOT = '1'
+  $env:RUSTCOP_MUTE = '1'  # testler her zaman sessiz
   $p = Start-Process .\target\release\rust_cop.exe -WorkingDirectory $d -PassThru
   if (-not $p.WaitForExit(240000)) { Stop-Process -Name rust_cop -Force }
   Remove-Item Env:\RUSTCOP_BOT

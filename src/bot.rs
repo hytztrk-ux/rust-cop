@@ -92,6 +92,9 @@ pub(crate) fn bot_player(
                 Kind::Civilian => civ |= a.state != State::Dying && (in_blast(bp, tf.translation) || in_blast(bp, a.home)),
                 Kind::Enemy => match a.state {
                     State::Ready | State::Aiming | State::Firing if in_blast(bp, tf.translation) => inside += 1,
+                    // çıkış yolu zaten yarıçapta olan (yuvarlanan / kayan) düşman da patlamada ölür: içeride say.
+                    // Yoksa bot ilk düşmanı, ikincisi daha giriş yaparken vurur (durak 3 varili hiç patlamıyordu).
+                    State::Enter if in_blast(bp, tf.translation) && in_blast(bp, a.home) => inside += 1,
                     State::Wait | State::Enter if in_blast(bp, a.home) => pending += 1,
                     _ => {}
                 },
@@ -255,6 +258,8 @@ pub(crate) fn bot_report(
             format!("sure: {:.1}s  skor: {}  can: {}  atis: {}  isabet: {} (%{})  justice: {}", bot.t, game.score, game.lives, game.shots, game.hits, acc, game.justice),
             format!("oyuncu vuruldu: {} kez (hepsi gorunur dusmandan)  takilan dusman: {}", bot.seen_hits, stuck_n),
             frame_stats(&bot.frames),
+            // geçerli ana ses (yüzde); bot kipinde ayar dosyası okunmaz, varsayılan 1.0
+            format!("SES: {}", (volume_override().unwrap_or(1.0) * 100.0).round() as i32),
             format!("gpu: {}", adapter.map(|a| format!("{} ({:?}, {:?})", a.name, a.device_type, a.backend)).unwrap_or_else(|| "?".into())),
             String::new(),
         ];

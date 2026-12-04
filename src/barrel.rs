@@ -22,10 +22,18 @@ pub(crate) const BARREL_MULTI_BONUS: i32 = 1500;
 /// test_log.txt'deki HOMES satırları). Durak 1: soldan kayan + sandık arkasından yükselen düşman (0.5 sn arayla);
 /// durak 3: koridorda soldan çıkan + sağdan yuvarlanan; durak 4: sandık arkası + soldan kayan (+ kapıdaki).
 /// Varil, sandık siperlerinin kameradan bakınca arkasında kalmayacak yerde.
-pub(crate) const BARREL_SPOTS: [(usize, Vec3); 3] = [(0, Vec3::new(-2.0, 0.0, 8.0)), (2, Vec3::new(5.6, 0.0, -15.2)), (3, Vec3::new(-7.4, 0.0, -26.2))];
+/// Durak 4: soldan çıkan (-7.5,-23.7) ile sandık arkasından yükselen (-6.8,-24.9) düşmanın arası; konteyner
+/// ucu (z > -22.8) ile sandık (z < -24.0) arasındaki boşlukta, ikisinin de arkasında kalmaz. Sivil sağda (~24 derece).
+pub(crate) const BARREL_SPOTS: [(usize, Vec3); 3] = [(0, Vec3::new(-2.0, 0.0, 8.0)), (2, Vec3::new(5.6, 0.0, -15.2)), (3, Vec3::new(-6.8, 0.0, -23.3))];
 
 #[derive(Component)]
 pub(crate) struct Barrel;
+
+/// Varil parçası: yere çarpınca seker, sonra yerde durur (fx::flying işler).
+#[derive(Component)]
+pub(crate) struct Debris;
+/// Parçanın yerde durduğu merkez yüksekliği (zemin y=0; parça/kapak ~0.05 m kalın).
+pub(crate) const DEBRIS_REST_Y: f32 = 0.03;
 
 /// Oyuncunun kurşunu bir varile isabet etti (shoot yazar, barrel_explode okur).
 #[derive(Event)]
@@ -98,7 +106,9 @@ pub(crate) fn setup_barrels(mut commands: Commands, mut meshes: ResMut<Assets<Me
         let mut civ_deg = f32::MAX;
         for p in level.stops[stop].iter().filter(|p| p.kind == Kind::Civilian) {
             civ_d = civ_d.min(Vec2::new(p.home.x - pos.x, p.home.z - pos.z).length());
-            civ_deg = civ_deg.min(angular_sep_deg(cam, p.home + Vec3::Y, pos + Vec3::Y * 0.5));
+            // pay = açı - gereken açı (sivil kameraya yakınsa daha büyük açı gerekir)
+            let (a, b) = (p.home + Vec3::Y, pos + Vec3::Y * 0.5);
+            civ_deg = civ_deg.min(angular_sep_deg(cam, a, b) - required_sep_front_deg(cam, a, b, BARREL_R) + MIN_SEP_DEG);
         }
         let enemies: Vec<String> = level.stops[stop]
             .iter()
@@ -270,6 +280,7 @@ pub(crate) fn barrel_explode(
                 Transform::from_translation(center),
                 Flying { vel: Vec3::new(a.cos() * h, 5.0 + jitter(s + 0.3) * 5.0, a.sin() * h), spin: Vec3::new(9.0 + jitter(s + 0.6) * 6.0, 7.0, 11.0) },
                 Lifetime(1.3),
+                Debris,
             ));
         }
         commands.spawn((
@@ -278,6 +289,7 @@ pub(crate) fn barrel_explode(
             Transform::from_translation(pos + Vec3::Y * BARREL_H),
             Flying { vel: Vec3::new(0.8, 11.0, -0.5), spin: Vec3::new(6.0, 2.0, 4.0) },
             Lifetime(1.8),
+            Debris,
         ));
         // kara duman sütunu + yerde toz halkası
         for i in 0..9 {

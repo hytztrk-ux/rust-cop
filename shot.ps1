@@ -14,7 +14,8 @@ $d = Split-Path -Parent $MyInvocation.MyCommand.Path
 $p = Get-Process rust_cop -ErrorAction SilentlyContinue | Select -First 1
 if (-not $keep -or -not $p) {
   Get-Process rust_cop -ErrorAction SilentlyContinue | Stop-Process -Force
-  $p = Start-Process -FilePath "$d\target\debug\rust_cop.exe" -WorkingDirectory $d -PassThru
+  $env:RUSTCOP_MUTE = '1'  # testler ve ekran goruntuleri her zaman sessiz
+$p = Start-Process -FilePath "$d\target\debug\rust_cop.exe" -WorkingDirectory $d -PassThru
 }
 Start-Sleep -Seconds $wait
 $p.Refresh(); $h = $p.MainWindowHandle

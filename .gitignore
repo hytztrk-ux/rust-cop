@@ -6,3 +6,8 @@ test_log_run*.txt
 err.txt
 settings.cfg
 run_status.txt
+test_log_*.txt
+err_*.txt
+*_status.txt
+*_stage.txt
+civfix_stderr.txt

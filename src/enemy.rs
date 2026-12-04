@@ -21,6 +21,12 @@ use crate::state::State;
 
 // ================================================================ actor logic
 
+/// Aktöre özgü sabit animasyon/yan adım evresi. Entity indeksi koşudan koşuya değiştiği için
+/// (varlık oluşturma sırası) kullanılmaz: yerleşim verisinden türetilir, her koşuda aynıdır.
+pub(crate) fn actor_phase(a: &Actor) -> f32 {
+    a.cover.x * 1.37 + a.cover.z * 0.71 + a.delay * 3.1
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn actor_ai(
     mut commands: Commands,
@@ -46,7 +52,7 @@ pub(crate) fn actor_ai(
     for (entity, mut a, mut tf, mut vis) in &mut actors {
         a.t += dt;
         a.life += dt;
-        let phase = entity.index() as f32 * 0.77;
+        let phase = actor_phase(&a);
         // yolda kalan pusu düşmanı kameranın arkasında kalırsa kaybolur
         if a.ambush && a.state != State::Dying && a.life > 1.0 && (tf.translation - cam.translation).dot(*cam.forward()) < 0.5 {
             commands.entity(entity).despawn();
@@ -91,7 +97,7 @@ pub(crate) fn actor_ai(
                         for side in [slot, 0.0, -1.0, 1.0, -2.0, 2.0] {
                             let cand = base + f * dist + right * side * 1.5;
                             let free = !walls.0.iter().any(|(c, h)| overlaps(cand, *c, *h));
-                            let clear_of_civ = civs.iter().all(|c| angular_sep_deg(cam.translation, *c + Vec3::Y, cand + Vec3::Y) >= MIN_SEP_DEG + 1.0);
+                            let clear_of_civ = civs.iter().all(|c| angular_sep_deg(cam.translation, *c + Vec3::Y, cand + Vec3::Y) >= required_sep_deg(cam.translation, *c + Vec3::Y, cand + Vec3::Y) + 1.0);
                             if free && clear_of_civ && actor_visible(&walls, cam, cand) {
                                 target = cand;
                                 break 'search;

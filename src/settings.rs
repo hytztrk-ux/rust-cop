@@ -206,8 +206,25 @@ pub(crate) fn effective_frame_cap(s: &GameSettings) -> f64 {
     if fps_env_override() { frame_cap() } else { s.fps_cap as f64 }
 }
 
+/// Test sessizliği: RUSTCOP_VOLUME=0..100 varsa o (ikisini de ezer); yoksa RUSTCOP_MUTE ya da bot kipi
+/// (RUSTCOP_BOT) açıksa 0. Hiçbiri yoksa None (settings.cfg'deki ses).
+pub(crate) fn volume_override() -> Option<f32> {
+    if let Some(v) = std::env::var("RUSTCOP_VOLUME").ok().and_then(|s| s.trim().parse::<f32>().ok()) {
+        return Some((v / 100.0).clamp(0.0, 1.0));
+    }
+    if std::env::var("RUSTCOP_MUTE").is_ok() || std::env::var("RUSTCOP_BOT").is_ok() {
+        return Some(0.0);
+    }
+    None
+}
+
+/// Geçerli ana ses (0..1): ortam değişkeni ayardan üstündür.
+pub(crate) fn effective_volume(s: &GameSettings) -> f32 {
+    volume_override().unwrap_or(s.volume)
+}
+
 pub(crate) fn global_volume(s: &GameSettings) -> GlobalVolume {
-    GlobalVolume::new(bevy::audio::Volume::Linear(s.volume))
+    GlobalVolume::new(bevy::audio::Volume::Linear(effective_volume(s)))
 }
 
 /// Ayar değişince hemen uygula ve kaydet (ilk karede değil: açılış değerleri main'de verildi).

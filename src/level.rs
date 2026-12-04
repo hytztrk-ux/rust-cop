@@ -451,60 +451,161 @@ pub(crate) fn build_level() -> (Vec<Vec<Placed>>, Vec<Vec<Placed>>) {
     (stops, ambush)
 }
 
-/// Sivili kameraya göre yana kaydırır: hiçbir düşmanla (bütün konumlarıyla) MIN_SEP_DEG + 1 dereceden
-/// yakın olmasın. En küçük kaymayı seçer; sivil ekranda kalır ve kutuların içine girmez.
+/// Sivilin bir durakta duracağı yeri seçer. Kural: hiçbir düşman konumuyla (siper, çıkış yolu, ev, ±0.35 yan adım)
+/// required_sep_deg + CIV_MOVE_PAD_DEG dereceden yakın olmasın; durağın varili required_sep_front_deg ile ayrık kalsın.
+/// Sert koşullar: ekranda (görüş merkezine yakın), zeminde, statik kutu / siper içinde değil, kameradan bakınca
+/// başı-göğsü-beli açıkta, durağın her varilinden yatayda > BARREL_RADIUS + 0.4 m. Kameradan en az CIV_MIN_DIST
+/// (yoksa CIV_MIN_DIST_FALLBACK) m: kameranın dibindeki sivil ekranda geniş yer kaplar (eski durak 3 hatası).
+/// Arama: sağ/sol ve ileri/geri, 0.25 m adımlı geniş ızgara. Kuralı sağlayan varsa en küçük kayma seçilir; yoksa
+/// en kötü durum payı en büyük aday seçilir (asla yerinde bırakılmaz) ve validate_separation SEP yazar.
+pub(crate) const CIV_MIN_DIST: f32 = 5.0;
+pub(crate) const CIV_MIN_DIST_FALLBACK: f32 = 3.0;
+/// Tercih edilen en büyük uzaklık (sivil sahnede insan gibi okunsun, koridor sonunda nokta olmasın); yoksa geniş aralık.
+pub(crate) const CIV_PREF_MAX_DIST: f32 = 11.0;
+pub(crate) const CIV_WIDE_MAX_DIST: f32 = 16.0;
 fn separate_civilians(stops: &mut [Vec<Placed>], ambush: &[Vec<Placed>], static_boxes: &[(Vec3, Vec3, Color)]) {
     let chest = Vec3::Y * 1.0;
     for si in 0..stops.len() {
         let cam = STOPS[si].cam;
         let look_dir = STOPS[si].look - cam;
-        let (_, right) = stop_axes(si);
+        let (fwd, right) = stop_axes(si);
         let enemies: Vec<Vec3> = stops[si]
             .iter()
             .chain(ambush[si].iter())
             .filter(|p| p.kind == Kind::Enemy)
             .flat_map(|p| enemy_positions(si, p))
             .collect();
+        let barrels: Vec<Vec3> = BARREL_SPOTS.iter().filter(|(s, _)| *s == si).map(|(_, p)| *p).collect();
         let cover_boxes: Vec<(Vec3, Vec3)> = stops[si].iter().chain(ambush[si].iter()).flat_map(|p| p.covers.iter().map(|(c, s, _)| (*c, *s * 0.5))).collect();
+        // en kötü durum payı (derece): açı - (gereken açı + CIV_MOVE_PAD_DEG); >= 0 ise kural sağlanır
+        let margin = |h: Vec3| -> f32 {
+            enemies
+                .iter()
+                .map(|q| angular_sep_deg(cam, h + chest, *q + chest) - required_sep_deg(cam, h + chest, *q + chest) - CIV_MOVE_PAD_DEG)
+                .fold(f32::MAX, f32::min)
+        };
+        // sert koşullar; min_d / max_d: kameraya yatay uzaklık aralığı
+        let valid = |h: Vec3, min_d: f32, max_d: f32| -> bool {
+            let flat_d = Vec2::new(h.x - cam.x, h.z - cam.z).length();
+            if flat_d < min_d || flat_d > max_d || !in_view(cam, look_dir, h + Vec3::Y * 1.2, 0.72) || !in_view(cam, look_dir, h + Vec3::Y * 0.3, 0.85) {
+                return false;
+            }
+            if static_boxes.iter().any(|(c, s, _)| overlaps(h, *c, *s * 0.5)) || cover_boxes.iter().any(|(c, hs)| overlaps(h, *c, *hs)) {
+                return false;
+            }
+            // varil: patlama alanının dışında ve nişan hattı ayrık (setup_barrels'ın denetimiyle aynı)
+            if barrels.iter().any(|b| {
+                let (a, t) = (h + chest, *b + Vec3::Y * 0.5);
+                Vec2::new(h.x - b.x, h.z - b.z).length() <= BARREL_RADIUS + 0.4 || angular_sep_deg(cam, a, t) < required_sep_front_deg(cam, a, t, BARREL_R)
+            }) {
+                return false;
+            }
+            // açıkta görünsün: baş, göğüs ve bel hizasına giden ışın hiçbir kutuya çarpmasın
+            ![1.6, 1.2, 0.9].iter().any(|&y| {
+                let d = h + Vec3::Y * y - cam;
+                let len = d.length();
+                let dir = d / len;
+                static_boxes.iter().any(|(c, s, _)| ray_aabb(cam, dir, *c, *s * 0.5).is_some_and(|(t, _)| t < len - 0.4))
+                    || cover_boxes.iter().any(|(c, hs)| ray_aabb(cam, dir, *c, *hs).is_some_and(|(t, _)| t < len - 0.4))
+            })
+        };
         for i in 0..stops[si].len() {
             if stops[si][i].kind != Kind::Civilian {
                 continue;
             }
             let home = stops[si][i].home;
-            let ok = |h: Vec3| {
-                enemies.iter().all(|q| angular_sep_deg(cam, h + chest, *q + chest) >= MIN_SEP_DEG + 1.0)
-                    && in_view(cam, look_dir, h + Vec3::Y * 1.2, 0.72)
-                    && !static_boxes.iter().any(|(c, s, _)| overlaps(h, *c, *s * 0.5))
-                    && !cover_boxes.iter().any(|(c, hs)| overlaps(h, *c, *hs))
-            };
-            if ok(home) {
+            if valid(home, CIV_MIN_DIST, CIV_PREF_MAX_DIST) && margin(home) >= 0.0 {
                 continue;
             }
-            // yanal (sağ) ve derinlik (ileri) kaymalarından en küçük toplam kaymayı seç
-            let (fwd, _) = stop_axes(si);
+            // (kayma, aday): yanal ±12 m, derinlik -6..+14 m (ileri = kameradan uzak), 0.25 m adım
             let mut cands: Vec<(f32, Vec3)> = Vec::new();
-            for k in -16..=16 {
-                for m in -8..=8 {
-                    let (l, d) = (0.25 * k as f32, 0.5 * m as f32);
+            for k in -48..=48 {
+                for m in -24..=56 {
+                    let (l, d) = (0.25 * k as f32, 0.25 * m as f32);
                     cands.push((l.abs() + d.abs(), home + right * l + fwd * d));
                 }
             }
-            cands.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-            let best = cands.iter().find(|(_, h)| ok(*h)).map(|(_, h)| *h);
-            if let Some(h) = best {
-                eprintln!("sivil kaydirildi: stop={} s{} {:.2?} -> {:.2?}", si + 1, i, home, h);
-                let sp = &STOPS[si].spawns[i];
-                stops[si][i] = place(si, i, sp, h);
-            } else {
-                eprintln!("UYARI: sivil icin uygun konum bulunamadi: stop={} s{}", si + 1, i);
+            // öncelik: (a) kural, (b) kameradan 5-11 m (yoksa 5-16 m, en son 3-16 m), (c) en küçük kayma.
+            // Hiçbir aralıkta kural sağlanmıyorsa en büyük en-kötü-pay (5-16 m, yoksa 3 m ve üstü).
+            let mut pick: Option<(Vec3, f32)> = None;
+            for (min_d, max_d) in [(CIV_MIN_DIST, CIV_PREF_MAX_DIST), (CIV_MIN_DIST, CIV_WIDE_MAX_DIST), (CIV_MIN_DIST_FALLBACK, CIV_WIDE_MAX_DIST)] {
+                let good = cands
+                    .iter()
+                    .filter(|(_, h)| valid(*h, min_d, max_d))
+                    .map(|(s, h)| (*s, *h, margin(*h)))
+                    .filter(|c| c.2 >= 0.0)
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((_, h, mg)) = good {
+                    pick = Some((h, mg));
+                    break;
+                }
+            }
+            if pick.is_none() {
+                for (min_d, max_d) in [(CIV_MIN_DIST, CIV_WIDE_MAX_DIST), (CIV_MIN_DIST_FALLBACK, f32::MAX)] {
+                    let best = cands
+                        .iter()
+                        .filter(|(_, h)| valid(*h, min_d, max_d))
+                        .map(|(s, h)| (*s, *h, margin(*h)))
+                        .max_by(|a, b| a.2.total_cmp(&b.2).then(b.0.total_cmp(&a.0)));
+                    if let Some((_, h, mg)) = best {
+                        pick = Some((h, mg));
+                        break;
+                    }
+                }
+            }
+            let sp = &STOPS[si].spawns[i];
+            match pick {
+                Some((h, mg)) => {
+                    let d = Vec2::new(h.x - cam.x, h.z - cam.z).length();
+                    if mg >= 0.0 {
+                        eprintln!("sivil kaydirildi: stop={} s{} {:.2?} -> {:.2?} kamera={:.1} m pay={:.1} der", si + 1, i, home, h, d, mg);
+                    } else {
+                        eprintln!("UYARI: sivil icin kurali saglayan konum yok, en buyuk paylisi secildi: stop={} s{} {:.2?} -> {:.2?} kamera={:.1} m pay={:.1} der", si + 1, i, home, h, d, mg);
+                    }
+                    stops[si][i] = place(si, i, sp, h);
+                }
+                None => eprintln!("UYARI: sivil icin ekranda uygun konum bulunamadi: stop={} s{}", si + 1, i),
             }
         }
     }
 }
 
-/// Sivil ile düşman arasındaki en küçük açı (derece). Altında kalırsa aynı nişan hattında sayılır:
-/// düşmana ateş ederken öndeki sivile isabet eder, bu insan oyuncuya haksızlık olur.
-pub(crate) const MIN_SEP_DEG: f32 = 6.0;
+/// Sivil ile hedef arasındaki gereken açının mutlak tabanı (derece). Sabit 6 derece taban kaldırıldı (sep2):
+/// önemli olan ekrandaki silüet örtüşmesi ve kimin önde olduğu (bkz. required_sep_deg).
+pub(crate) const MIN_SEP_DEG: f32 = 2.5;
+/// Sivil hedefin önünde ya da hizasındaysa (d_sivil < d_hedef + SEP_BEHIND_DIST) eklenen pay: hedefin herhangi
+/// bir yerine atılan kurşun sivilden geçmemeli.
+pub(crate) const SEP_FRONT_PAD_DEG: f32 = 1.5;
+/// Sivil hedefin açıkça arkasındaysa eklenen pay: hedefe isabet eden kurşun hedefte durur, sivile yalnız ıska ulaşır.
+pub(crate) const SEP_BEHIND_PAD_DEG: f32 = 0.5;
+pub(crate) const SEP_BEHIND_DIST: f32 = 1.5;
+/// separate_civilians'ın kuralın üstüne koyduğu güvenlik payı (SEP denetimi çıplak kuralı kullanır).
+pub(crate) const CIV_MOVE_PAD_DEG: f32 = 0.5;
+/// Sivilin kameradan bakınca kapladığı yarı genişlik (omuz + sallanan kol + sinme/kaçış payı, metre).
+pub(crate) const CIV_HALF_W: f32 = 0.45;
+/// Hedefin (düşman göğsü / varil) yarı genişliği (metre).
+pub(crate) const TARGET_HALF_W: f32 = 0.3;
+
+/// Sivil göğsü ile hedef göğsü arasında gereken en küçük açı (derece). Merkezler arası sabit 6 derece
+/// kameraya yakın sivilde yetmez: 2.6 m'deki sivilin omzu/kolu merkezden ~10 derece taşar ve arkadaki
+/// düşmanın göğsünü örter. Bu yüzden iki gövdenin açısal yarı genişlikleri toplanır (wc + wt); sivil önde ya da
+/// hizadaysa + SEP_FRONT_PAD_DEG, en az SEP_BEHIND_DIST m arkadaysa + SEP_BEHIND_PAD_DEG; en az MIN_SEP_DEG.
+pub(crate) fn required_sep_deg(cam: Vec3, civ: Vec3, target: Vec3) -> f32 {
+    sep_need_deg(cam, civ, target, TARGET_HALF_W, false)
+}
+
+/// Varil gibi hedefler için: sivil arkada olsa da "önde" formülü (yarı genişlik verilir).
+pub(crate) fn required_sep_front_deg(cam: Vec3, civ: Vec3, target: Vec3, half_w: f32) -> f32 {
+    sep_need_deg(cam, civ, target, half_w, true)
+}
+
+fn sep_need_deg(cam: Vec3, civ: Vec3, target: Vec3, half_w: f32, front_only: bool) -> f32 {
+    let dc = (civ - cam).length().max(0.5);
+    let dt = (target - cam).length().max(0.5);
+    let w = (CIV_HALF_W / dc).atan().to_degrees() + (half_w / dt).atan().to_degrees();
+    let pad = if front_only || dc < dt + SEP_BEHIND_DIST { SEP_FRONT_PAD_DEG } else { SEP_BEHIND_PAD_DEG };
+    MIN_SEP_DEG.max(w + pad)
+}
 
 /// Kameradan bakınca iki dünya noktası arasındaki açı (derece). Noktalar göğüs hizasında verilir.
 pub(crate) fn angular_sep_deg(cam: Vec3, a: Vec3, b: Vec3) -> f32 {
@@ -539,11 +640,12 @@ pub(crate) fn validate_separation(stops: &[Vec<Placed>], ambush: &[Vec<Placed>])
             .collect();
         for (ct, ci, civ) in all.iter().filter(|(_, _, p)| p.kind == Kind::Civilian) {
             for (et, ei, en) in all.iter().filter(|(_, _, p)| p.kind == Kind::Enemy) {
-                let worst = enemy_positions(si, en)
+                // en kötü pay: açı - gereken açı (negatifse ihlal)
+                let (worst, need) = enemy_positions(si, en)
                     .iter()
-                    .map(|q| angular_sep_deg(cam, civ.home + chest, *q + chest))
-                    .fold(f32::MAX, f32::min);
-                if worst < MIN_SEP_DEG {
+                    .map(|q| (angular_sep_deg(cam, civ.home + chest, *q + chest), required_sep_deg(cam, civ.home + chest, *q + chest)))
+                    .fold((f32::MAX, 0.0), |b, x| if x.0 - x.1 < b.0 - b.1 { x } else { b });
+                if worst < need {
                     let line = format!("SEP stop={} civ={}{} enemy={}{} deg={:.1}", si + 1, ct, ci, et, ei, worst);
                     eprintln!("UYARI: sivil ve dusman ayni nisan hattinda: {}", line);
                     out.push(line);

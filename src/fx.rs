@@ -21,11 +21,28 @@ use crate::state::State;
 
 // ================================================================ effects & HUD
 
-pub(crate) fn flying(mut q: Query<(&mut Transform, &mut Flying)>, time: Res<Time>) {
+pub(crate) fn flying(mut q: Query<(&mut Transform, &mut Flying, Has<Debris>)>, time: Res<Time>) {
     let dt = time.delta_secs();
-    for (mut tf, mut f) in &mut q {
+    for (mut tf, mut f, debris) in &mut q {
         f.vel.y -= 14.0 * dt;
         tf.translation += f.vel * dt;
+        // varil parçası: yerin (y=0) altına inmez; seker, sürtünmeyle yavaşlar, sonra yatık durur
+        if debris && tf.translation.y < DEBRIS_REST_Y {
+            tf.translation.y = DEBRIS_REST_Y;
+            if f.vel.y < -1.5 {
+                f.vel = Vec3::new(f.vel.x * 0.55, -f.vel.y * 0.35, f.vel.z * 0.55);
+                f.spin *= 0.5;
+            } else if f.spin != Vec3::ZERO {
+                f.vel = Vec3::ZERO;
+                f.spin = Vec3::ZERO;
+                // yere yatır: yalnız Y dönüşü kalsın
+                let (yaw, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
+                tf.rotation = Quat::from_rotation_y(yaw);
+            } else {
+                f.vel = Vec3::ZERO;
+            }
+            continue;
+        }
         if f.spin == Vec3::ZERO {
             // kıvılcım: gidiş yönüne uzanır
             if let Some(dir) = f.vel.try_normalize() {
