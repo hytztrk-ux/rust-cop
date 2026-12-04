@@ -16,5 +16,4 @@ NOTES.md
 assets/sprites/
 tools/art/
 tools/backup/
-Claude outputs/
 tools/inspect_gltf.py
