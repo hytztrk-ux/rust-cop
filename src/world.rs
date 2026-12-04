@@ -220,7 +220,7 @@ pub(crate) fn setup(
             .collect()
     };
     let art = Art {
-        man: mannequin_art(&assets, &mut graphs, &mut meshes),
+        man: mannequin_art(&assets, &mut graphs, &mut meshes, m),
         gun: meshes.add(pistol_mesh()),
         flash: meshes.add(ell(Vec3::new(0.055, 0.12, 0.055), 10)),
         spark: meshes.add(Cuboid::new(0.012, 0.012, 0.1)),

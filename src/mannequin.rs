@@ -3,6 +3,9 @@ use bevy::animation::{AnimationTarget, RepeatAnimation};
 use bevy::gltf::GltfMaterialName;
 use bevy::prelude::*;
 use bevy::render::view::NoFrustumCulling;
+use bevy::render::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+use bevy::render::mesh::VertexAttributeValues;
+use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::time::Duration;
 use crate::prelude::*;
@@ -41,12 +44,43 @@ pub(crate) struct ManArt {
     pub(crate) crown: Handle<Mesh>,
     pub(crate) vest: Handle<Mesh>,
     pub(crate) beanie: Handle<Mesh>,
+    // yüz ve sivil aksesuarları
+    pub(crate) eye: Handle<Mesh>,
+    pub(crate) brow: Handle<Mesh>,
+    pub(crate) shades: Handle<Mesh>,
+    pub(crate) hardhat: Handle<Mesh>,
+    pub(crate) visor: Handle<Mesh>,
+    pub(crate) bag: Handle<Mesh>,
+    pub(crate) strap: Handle<Mesh>,
+    /// köşe renkli gövde malzemeleri (beyaz taban; renk köşe renginden gelir), eklemler biraz koyu
+    pub(crate) paint: Handle<StandardMaterial>,
+    pub(crate) paint_j: Handle<StandardMaterial>,
+    pub(crate) eye_m: Handle<StandardMaterial>,
+    pub(crate) shades_m: Handle<StandardMaterial>,
+    pub(crate) hat_m: Handle<StandardMaterial>,
+    pub(crate) cap_m: Handle<StandardMaterial>,
+    pub(crate) bag_m: Handle<StandardMaterial>,
 }
 
-pub(crate) fn mannequin_art(assets: &AssetServer, graphs: &mut Assets<AnimationGraph>, meshes: &mut Assets<Mesh>) -> ManArt {
+pub(crate) fn mannequin_art(assets: &AssetServer, graphs: &mut Assets<AnimationGraph>, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>) -> ManArt {
     let clips = CLIP_GLTF.iter().map(|&i| assets.load(GltfAssetLabel::Animation(i).from_asset(MAN_PATH)));
     let (graph, nodes) = AnimationGraph::from_clips(clips);
+    let mat = |m: &mut Assets<StandardMaterial>, c: Color, rough: f32| m.add(StandardMaterial { base_color: c, perceptual_roughness: rough, reflectance: 0.22, ..default() });
     ManArt {
+        eye: meshes.add(ell(Vec3::new(0.017, 0.021, 0.012), 8)),
+        brow: meshes.add(Cuboid::new(0.036, 0.01, 0.012)),
+        shades: meshes.add(Cuboid::new(0.17, 0.042, 0.02)),
+        hardhat: meshes.add(ell(Vec3::new(0.124, 0.088, 0.134), 14)),
+        visor: meshes.add(Cuboid::new(0.15, 0.012, 0.1)),
+        bag: meshes.add(Cuboid::new(0.07, 0.19, 0.24)),
+        strap: meshes.add(Cuboid::new(0.035, 0.56, 0.012)),
+        paint: mat(mats, Color::WHITE, 0.88),
+        paint_j: mat(mats, Color::srgb(0.78, 0.78, 0.78), 0.88),
+        eye_m: mat(mats, Color::srgb(0.03, 0.03, 0.035), 0.6),
+        shades_m: mats.add(StandardMaterial { base_color: Color::srgb(0.02, 0.02, 0.025), metallic: 0.3, perceptual_roughness: 0.18, ..default() }),
+        hat_m: mat(mats, Color::srgb(0.96, 0.95, 0.9), 0.6),
+        cap_m: mat(mats, Color::srgb(0.3, 0.58, 0.95), 0.8),
+        bag_m: mat(mats, Color::srgb(0.62, 0.43, 0.25), 0.8),
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(MAN_PATH)),
         graph: graphs.add(graph),
         nodes,
@@ -69,6 +103,18 @@ pub(crate) struct Man {
     pub(crate) spine: Entity,
     /// eller yukarı ağırlığı (sivil / teslim), 0..1
     pub(crate) up: f32,
+    /// kıyafet çeşidi 0..LOOKS (konumdan sabit; her koşuda aynı)
+    pub(crate) look: usize,
+}
+
+const LOOKS: usize = 4;
+
+/// Kişiye özgü kıyafet çeşidi: yerleşim konumundan ve türden türetilir (entity indeksinden değil).
+fn look_of(p: &Placed) -> usize {
+    let x = (p.cover.x * 10.0).round() as i32 as u32;
+    let z = (p.cover.z * 10.0).round() as i32 as u32;
+    let h = x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663) ^ (p.outfit as u32).wrapping_mul(83_492_791);
+    (h ^ (h >> 13)) as usize % LOOKS
 }
 
 pub(crate) fn spawn_actor(commands: &mut Commands, art: &Art, p: &Placed, stop: usize, ambush: bool) -> Entity {
@@ -95,7 +141,7 @@ pub(crate) fn spawn_actor(commands: &mut Commands, art: &Art, p: &Placed, stop: 
                 fx: 0,
             },
             Rig { gun: None, flash: None },
-            Man { civ, outfit: p.outfit, player: Entity::PLACEHOLDER, clip: NO_CLIP, arms: [Entity::PLACEHOLDER; 4], spine: Entity::PLACEHOLDER, up: if civ { 1.0 } else { 0.0 } },
+            Man { civ, outfit: p.outfit, player: Entity::PLACEHOLDER, clip: NO_CLIP, arms: [Entity::PLACEHOLDER; 4], spine: Entity::PLACEHOLDER, up: if civ { 1.0 } else { 0.0 }, look: look_of(p) },
         ))
         .id();
     commands.entity(root).add_child(model);
@@ -128,7 +174,10 @@ pub(crate) fn mannequin_ready(
     mut men: Query<(&mut Man, Option<&mut Rig>)>,
     children: Query<&Children>,
     names: Query<&Name>,
-    meshes: Query<Option<&GltfMaterialName>, With<MeshMaterial3d<StandardMaterial>>>,
+    meshes: Query<(Option<&GltfMaterialName>, &Mesh3d, Option<&SkinnedMesh>), With<MeshMaterial3d<StandardMaterial>>>,
+    mut mesh_assets: ResMut<Assets<Mesh>>,
+    bindposes: Res<Assets<SkinnedMeshInverseBindposes>>,
+    mut cache: Local<PaintCache>,
 ) {
     let Some(art) = art else { return };
     for player in &players {
@@ -151,13 +200,29 @@ pub(crate) fn mannequin_ready(
         let Ok((mut man, rig)) = men.get_mut(root) else { continue };
         commands.entity(player).insert((AnimationGraphHandle(art.man.graph.clone()), AnimationTransitions::new()));
         man.player = player;
-        let (main, joints, accent) = if man.civ { art.civ.clone() } else { art.outfits[man.outfit % art.outfits.len()].clone() };
+        let accent = if man.civ { art.civ.2.clone() } else { art.outfits[man.outfit % art.outfits.len()].2.clone() };
         let mut gun = None;
         let mut flash = None;
+        // yüz / aksesuar için: kemik varlığı -> bağlama pozu (örgü uzayı -> kemik uzayı)
+        let mut bind: Option<(Vec<Entity>, Vec<Mat4>)> = None;
+        let mut head = Entity::PLACEHOLDER;
+        let mut chest = Entity::PLACEHOLDER;
+        let mut hips = Entity::PLACEHOLDER;
         for e in children.iter_descendants(root) {
-            if let Ok(mat_name) = meshes.get(e) {
+            if let Ok((mat_name, mesh3d, skinned)) = meshes.get(e) {
                 let j = mat_name.is_some_and(|n| n.0 == "M_Joints");
-                commands.entity(e).insert((MeshMaterial3d(if j { joints.clone() } else { main.clone() }), NoFrustumCulling));
+                let mut ec = commands.entity(e);
+                ec.insert((MeshMaterial3d(if j { art.man.paint_j.clone() } else { art.man.paint.clone() }), NoFrustumCulling));
+                if let Some(sk) = skinned {
+                    if let Some(h) = painted_mesh(&mut cache, &mut mesh_assets, &mesh3d.0, &sk.joints, &names, man.civ, man.outfit, man.look) {
+                        ec.insert(Mesh3d(h));
+                    }
+                    if bind.is_none() {
+                        if let Some(ib) = bindposes.get(&sk.inverse_bindposes) {
+                            bind = Some((sk.joints.clone(), ib.to_vec()));
+                        }
+                    }
+                }
                 continue;
             }
             let Ok(name) = names.get(e) else { continue };
@@ -167,6 +232,12 @@ pub(crate) fn mannequin_ready(
                     let part = commands.spawn((Transform::from_translation(c), Part { owner: root, half, zone })).id();
                     commands.entity(e).add_child(part);
                 }
+            }
+            match n {
+                "DEF-head" => head = e,
+                "DEF-spine.002" => chest = e,
+                "DEF-hips" => hips = e,
+                _ => {}
             }
             match n {
                 "DEF-upper_arm.L" => man.arms[0] = e,
@@ -209,6 +280,9 @@ pub(crate) fn mannequin_ready(
                 }
                 _ => {}
             }
+        }
+        if let Some((joints, ibm)) = &bind {
+            dress_face(&mut commands, &art.man, &man, joints, ibm, [head, chest, hips]);
         }
         if let Some(mut rig) = rig {
             rig.gun = gun;
@@ -354,5 +428,166 @@ pub(crate) fn mannequin_pose(
                 t.rotation = t.rotation * Quat::from_rotation_z((now * 6.5 + ph).sin() * 0.05 * w) * Quat::from_rotation_x(-0.06 * w);
             }
         }
+    }
+}
+
+// ================================================================ kıyafet boyama (renk blokları)
+// Manken örgüsü kopyalanır ve her köşeye baskın kemiğine (+ bağlama pozundaki konumuna) göre bir bölge
+// rengi yazılır: ten, saç, üst, iç gömlek, kemer, pantolon, ayakkabı, eller, şerit. Malzeme beyaz, renk
+// köşe renginden gelir. Her (kaynak örgü, tür, çeşit) için bir kez üretilir ve paylaşılır: kare başına iş yok.
+
+const R_SKIN: u8 = 0;
+const R_HAIR: u8 = 1;
+const R_TOP: u8 = 2;
+const R_INNER: u8 = 3;
+const R_BELT: u8 = 4;
+const R_PANTS: u8 = 5;
+const R_SHOES: u8 = 6;
+const R_HANDS: u8 = 7;
+const R_STRIPE: u8 = 8;
+
+#[derive(Default)]
+pub(crate) struct PaintCache {
+    regions: HashMap<AssetId<Mesh>, Vec<u8>>,
+    painted: HashMap<(AssetId<Mesh>, usize), Handle<Mesh>>,
+}
+
+/// Bağlama pozu (T-pozu, metre, yüz +Z) konumuna ve baskın kemiğe göre bölge.
+fn region_of(bone: &str, p: Vec3) -> u8 {
+    let torso = bone.starts_with("DEF-spine");
+    match bone {
+        "DEF-head" if p.y > 1.745 || (p.z < -0.02 && p.y > 1.6) => R_HAIR,
+        "DEF-head" => R_SKIN,
+        "DEF-neck" if p.y > 1.53 => R_SKIN,
+        "DEF-foot.L" | "DEF-foot.R" | "DEF-toe.L" | "DEF-toe.R" => R_SHOES,
+        "DEF-shin.L" | "DEF-shin.R" if p.y < 0.13 => R_SHOES,
+        "DEF-shin.L" | "DEF-shin.R" | "DEF-thigh.L" | "DEF-thigh.R" => R_PANTS,
+        "DEF-hips" if p.y > 0.995 => R_BELT,
+        "DEF-hips" => R_PANTS,
+        _ if bone.starts_with("DEF-hand") || bone.starts_with("DEF-f_") || bone.starts_with("DEF-thumb") => R_HANDS,
+        _ if torso && p.y > 1.22 && p.y < 1.3 => R_STRIPE,
+        _ if torso && p.z > 0.06 && p.x.abs() < 0.045 && p.y > 1.08 => R_INNER,
+        _ => R_TOP,
+    }
+}
+
+fn region_map(mesh: &Mesh, joints: &[Entity], names: &Query<&Name>) -> Option<Vec<u8>> {
+    let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };
+    let Some(VertexAttributeValues::Uint16x4(ji)) = mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX) else { return None };
+    let Some(VertexAttributeValues::Float32x4(jw)) = mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT) else { return None };
+    let bone_names: Vec<&str> = joints.iter().map(|&e| names.get(e).map(|n| n.as_str()).unwrap_or("")).collect();
+    Some(
+        pos.iter()
+            .zip(ji.iter().zip(jw.iter()))
+            .map(|(p, (j, w))| {
+                let k = (0..4).fold(0, |b, q| if w[q] > w[b] { q } else { b });
+                region_of(bone_names.get(j[k] as usize).copied().unwrap_or(""), Vec3::from_array(*p))
+            })
+            .collect(),
+    )
+}
+
+const SKINS: [(f32, f32, f32); 4] = [(0.93, 0.74, 0.6), (0.8, 0.57, 0.41), (0.58, 0.39, 0.26), (0.96, 0.81, 0.69)];
+const HAIRS: [(f32, f32, f32); 4] = [(0.07, 0.055, 0.045), (0.3, 0.18, 0.08), (0.6, 0.46, 0.24), (0.16, 0.12, 0.1)];
+
+fn rgb(c: (f32, f32, f32)) -> Color {
+    Color::srgb(c.0, c.1, c.2)
+}
+
+/// Bölge renkleri (R_* sırası). Düşman: tür rengi baskın üst, koyu pantolon; sivil: açık, dost renkler.
+fn palette(civ: bool, outfit: usize, v: usize) -> [Color; 9] {
+    if civ {
+        let top = if v / 2 % 2 == 0 { (0.8, 0.9, 1.0) } else { (0.95, 0.96, 0.97) };
+        let worker = v % 2 == 0; // baret + fosforlu şerit; diğerleri şapka + çanta
+        let pants = [(0.48, 0.62, 0.82), (0.76, 0.68, 0.5), (0.82, 0.76, 0.62), (0.7, 0.72, 0.75)][v];
+        let skin = SKINS[(v + 2) % 4];
+        return [
+            rgb(skin),
+            rgb(HAIRS[(v + 1) % 4]),
+            rgb(top),
+            rgb(top),
+            rgb((0.42, 0.28, 0.16)),
+            rgb(pants),
+            rgb(if worker { (0.6, 0.42, 0.26) } else { (0.92, 0.92, 0.9) }),
+            rgb(skin),
+            rgb(if worker { (0.75, 1.0, 0.18) } else { top }),
+        ];
+    }
+    let t = outfit % 3;
+    let top = [(0.78, 0.09, 0.07), (0.95, 0.42, 0.06), (0.95, 0.72, 0.1)][t];
+    // tür 0: koyu ceket içi siyah gömlek ve siyah eldiven
+    let inner = if t == 0 { (0.05, 0.05, 0.06) } else { top };
+    let pants = [(0.06, 0.06, 0.07), (0.13, 0.13, 0.15), (0.09, 0.11, 0.18), (0.12, 0.09, 0.07)][(v + t) % 4];
+    let shoes = if t == 0 || v % 2 == 0 { (0.03, 0.03, 0.03) } else { (0.17, 0.09, 0.05) };
+    let skin = SKINS[(v * 3 + t + 1) % 4];
+    let hands = if t == 0 { (0.04, 0.04, 0.045) } else { skin };
+    [rgb(skin), rgb(HAIRS[(v * 3 + t) % 4]), rgb(top), rgb(inner), rgb((0.04, 0.04, 0.04)), rgb(pants), rgb(shoes), rgb(hands), rgb(top)]
+}
+
+/// Boyalı örgü (önbellekten ya da yeni). Kaynak örgü yoksa None (eski görünüm kalır).
+#[allow(clippy::too_many_arguments)]
+fn painted_mesh(cache: &mut PaintCache, meshes: &mut Assets<Mesh>, src: &Handle<Mesh>, joints: &[Entity], names: &Query<&Name>, civ: bool, outfit: usize, look: usize) -> Option<Handle<Mesh>> {
+    let key = if civ { 100 + look } else { (outfit % 3) * 10 + look };
+    let id = src.id();
+    if let Some(h) = cache.painted.get(&(id, key)) {
+        return Some(h.clone());
+    }
+    let mesh = meshes.get(src)?;
+    if !cache.regions.contains_key(&id) {
+        let r = region_map(mesh, joints, names)?;
+        cache.regions.insert(id, r);
+    }
+    let pal = palette(civ, outfit, look).map(|c| c.to_linear().to_f32_array());
+    let cols: Vec<[f32; 4]> = cache.regions[&id].iter().map(|&r| pal[r as usize]).collect();
+    let mut m = mesh.clone();
+    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, cols);
+    let h = meshes.add(m);
+    cache.painted.insert((id, key), h.clone());
+    Some(h)
+}
+
+/// Örgü (bağlama pozu) uzayındaki bir konum/dönüşü kemik uzayına çevirir: ters bağlama matrisiyle.
+fn bone_tf(joints: &[Entity], ibm: &[Mat4], bone: Entity, p: Vec3, rot: Quat) -> Option<Transform> {
+    let i = joints.iter().position(|&e| e == bone)?;
+    Some(Transform::from_matrix(*ibm.get(i)? * Mat4::from_rotation_translation(rot, p)))
+}
+
+/// Yüz (gözler, kaşlar ya da güneş gözlüğü) ve sivil aksesuarları (baret ya da şapka + çanta).
+/// Konumlar bağlama pozunda metre cinsinden (yüz +Z); kemiklere çocuk olarak takılır.
+fn dress_face(commands: &mut Commands, art: &ManArt, man: &Man, joints: &[Entity], ibm: &[Mat4], bones: [Entity; 3]) {
+    let [head, chest, hips] = bones;
+    let t = man.outfit % 3;
+    let v = man.look;
+    let shades = !man.civ && (t == 0 || (t == 1 && v % 2 == 0));
+    let mut put = |bone: Entity, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, p: Vec3, rot: Quat| {
+        if let Some(tf) = bone_tf(joints, ibm, bone, p, rot) {
+            let c = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf)).id();
+            commands.entity(bone).add_child(c);
+        }
+    };
+    for sx in [1.0f32, -1.0] {
+        if !shades {
+            put(head, &art.eye, &art.eye_m, Vec3::new(sx * 0.036, 1.686, 0.106), Quat::IDENTITY);
+        }
+        // düşman: iç uçları aşağı (sert bakış); sivil: iç uçları yukarı (endişeli)
+        let tilt = if man.civ { -0.15 } else { 0.32 };
+        put(head, &art.brow, &art.eye_m, Vec3::new(sx * 0.037, 1.721, 0.111), Quat::from_rotation_z(sx * tilt));
+    }
+    if shades {
+        put(head, &art.shades, &art.shades_m, Vec3::new(0.0, 1.688, 0.116), Quat::IDENTITY);
+    }
+    if !man.civ {
+        return;
+    }
+    if v % 2 == 0 {
+        // işçi: baret (gövde rengindeki fosforlu şerit boyamada)
+        put(head, &art.hardhat, &art.hat_m, Vec3::new(0.0, 1.752, -0.005), Quat::IDENTITY);
+        put(head, &art.brim, &art.hat_m, Vec3::new(0.0, 1.745, 0.008), Quat::IDENTITY);
+    } else {
+        // şapka + omuz çantası
+        put(head, &art.beanie, &art.cap_m, Vec3::new(0.0, 1.755, -0.005), Quat::IDENTITY);
+        put(head, &art.visor, &art.cap_m, Vec3::new(0.0, 1.748, 0.15), Quat::IDENTITY);
+        put(chest, &art.strap, &art.bag_m, Vec3::new(0.0, 1.27, 0.13), Quat::from_rotation_z(-0.55) * Quat::from_rotation_x(-0.12));
+        put(hips, &art.bag, &art.bag_m, Vec3::new(-0.2, 0.98, 0.0), Quat::IDENTITY);
     }
 }
