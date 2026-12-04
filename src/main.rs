@@ -69,6 +69,7 @@ fn main() {
                 .set(AssetPlugin { file_path: asset_dir(), ..default() }),
         )
         .add_plugins(TemporalAntiAliasPlugin)
+        .add_plugins(MaterialPlugin::<mannequin::ManMat>::default())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.75, 0.95)))
         // gölgeler serin mavi, güneş sıcak: sıcak/soğuk karşıtlığı
         .insert_resource(AmbientLight { color: Color::srgb(0.72, 0.8, 1.0), brightness: 760.0, ..default() })

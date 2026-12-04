@@ -1,6 +1,8 @@
 #![allow(unused_imports)]
 use bevy::animation::{AnimationTarget, RepeatAnimation};
 use bevy::gltf::GltfMaterialName;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::render::render_resource::{AsBindGroup, ShaderRef};
 use bevy::prelude::*;
 use bevy::render::view::NoFrustumCulling;
 use bevy::render::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
@@ -52,9 +54,7 @@ pub(crate) struct ManArt {
     pub(crate) visor: Handle<Mesh>,
     pub(crate) bag: Handle<Mesh>,
     pub(crate) strap: Handle<Mesh>,
-    /// köşe renkli gövde malzemeleri (beyaz taban; renk köşe renginden gelir), eklemler biraz koyu
-    pub(crate) paint: Handle<StandardMaterial>,
-    pub(crate) paint_j: Handle<StandardMaterial>,
+    /// yüz ve aksesuar malzemeleri (gövde boyası PaintCache.glow'da, köşe renginden)
     pub(crate) eye_m: Handle<StandardMaterial>,
     pub(crate) shades_m: Handle<StandardMaterial>,
     pub(crate) hat_m: Handle<StandardMaterial>,
@@ -65,7 +65,11 @@ pub(crate) struct ManArt {
 pub(crate) fn mannequin_art(assets: &AssetServer, graphs: &mut Assets<AnimationGraph>, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>) -> ManArt {
     let clips = CLIP_GLTF.iter().map(|&i| assets.load(GltfAssetLabel::Animation(i).from_asset(MAN_PATH)));
     let (graph, nodes) = AnimationGraph::from_clips(clips);
-    let mat = |m: &mut Assets<StandardMaterial>, c: Color, rough: f32| m.add(StandardMaterial { base_color: c, perceptual_roughness: rough, reflectance: 0.22, ..default() });
+    // aksesuarlar da gövde boyası gibi gölgede okunur: renge bağlı küçük öz ışıma (pozlamadan bağımsız)
+    let mat = |m: &mut Assets<StandardMaterial>, c: Color, rough: f32| {
+        let e = c.to_linear() * GLOW.x;
+        m.add(StandardMaterial { base_color: c, perceptual_roughness: rough, reflectance: 0.22, emissive: e, emissive_exposure_weight: 0.0, ..default() })
+    };
     ManArt {
         eye: meshes.add(ell(Vec3::new(0.017, 0.021, 0.012), 8)),
         brow: meshes.add(Cuboid::new(0.036, 0.01, 0.012)),
@@ -74,8 +78,6 @@ pub(crate) fn mannequin_art(assets: &AssetServer, graphs: &mut Assets<AnimationG
         visor: meshes.add(Cuboid::new(0.15, 0.012, 0.1)),
         bag: meshes.add(Cuboid::new(0.07, 0.19, 0.24)),
         strap: meshes.add(Cuboid::new(0.035, 0.56, 0.012)),
-        paint: mat(mats, Color::WHITE, 0.88),
-        paint_j: mat(mats, Color::srgb(0.78, 0.78, 0.78), 0.88),
         eye_m: mat(mats, Color::srgb(0.03, 0.03, 0.035), 0.6),
         shades_m: mats.add(StandardMaterial { base_color: Color::srgb(0.02, 0.02, 0.025), metallic: 0.3, perceptual_roughness: 0.18, ..default() }),
         hat_m: mat(mats, Color::srgb(0.96, 0.95, 0.9), 0.6),
@@ -178,6 +180,7 @@ pub(crate) fn mannequin_ready(
     mut mesh_assets: ResMut<Assets<Mesh>>,
     bindposes: Res<Assets<SkinnedMeshInverseBindposes>>,
     mut cache: Local<PaintCache>,
+    mut glow_mats: ResMut<Assets<ManMat>>,
 ) {
     let Some(art) = art else { return };
     for player in &players {
@@ -211,10 +214,18 @@ pub(crate) fn mannequin_ready(
         for e in children.iter_descendants(root) {
             if let Ok((mat_name, mesh3d, skinned)) = meshes.get(e) {
                 let j = mat_name.is_some_and(|n| n.0 == "M_Joints");
+                let glow = cache.glow.get_or_insert_with(|| {
+                    let m = |c: Color| ManMat { base: StandardMaterial { base_color: c, perceptual_roughness: 0.88, reflectance: 0.22, ..default() }, extension: ManGlow { k: GLOW } };
+                    [glow_mats.add(m(Color::WHITE)), glow_mats.add(m(Color::srgb(0.78, 0.78, 0.78)))]
+                });
+                let paint = glow[j as usize].clone();
                 let mut ec = commands.entity(e);
-                ec.insert((MeshMaterial3d(if j { art.man.paint_j.clone() } else { art.man.paint.clone() }), NoFrustumCulling));
+                if std::env::var("RUSTCOP_XNOPAINT").is_err() {
+                    ec.remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(paint));
+                }
+                ec.insert(NoFrustumCulling);
                 if let Some(sk) = skinned {
-                    if let Some(h) = painted_mesh(&mut cache, &mut mesh_assets, &mesh3d.0, &sk.joints, &names, man.civ, man.outfit, man.look) {
+                    if let Some(h) = std::env::var("RUSTCOP_XNOPAINT").is_err().then(|| painted_mesh(&mut cache, &mut mesh_assets, &mesh3d.0, &sk.joints, &names, man.civ, man.outfit, man.look)).flatten() {
                         ec.insert(Mesh3d(h));
                     }
                     if bind.is_none() {
@@ -281,7 +292,7 @@ pub(crate) fn mannequin_ready(
                 _ => {}
             }
         }
-        if let Some((joints, ibm)) = &bind {
+        if let Some((joints, ibm)) = bind.as_ref().filter(|_| std::env::var("RUSTCOP_XNOFACE").is_err()) {
             dress_face(&mut commands, &art.man, &man, joints, ibm, [head, chest, hips]);
         }
         if let Some(mut rig) = rig {
@@ -450,7 +461,27 @@ const R_STRIPE: u8 = 8;
 pub(crate) struct PaintCache {
     regions: HashMap<AssetId<Mesh>, Vec<u8>>,
     painted: HashMap<(AssetId<Mesh>, usize), Handle<Mesh>>,
+    /// deri ve eklem boyası (ilk kullanımda üretilir)
+    glow: Option<[Handle<ManMat>; 2]>,
 }
+
+/// Köşe rengine bağlı hafif öz ışıma + kenar ışığı (assets/shaders/man_glow.wgsl): gölgede de renk okunur.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+pub(crate) struct ManGlow {
+    /// x taban öz ışıma, y kenar ışığı, z kenar üssü
+    #[uniform(100)]
+    pub(crate) k: Vec4,
+}
+
+impl MaterialExtension for ManGlow {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/man_glow.wgsl".into()
+    }
+}
+
+pub(crate) type ManMat = ExtendedMaterial<StandardMaterial, ManGlow>;
+
+const GLOW: Vec4 = Vec4::new(0.16, 0.3, 3.0, 0.0);
 
 /// Bağlama pozu (T-pozu, metre, yüz +Z) konumuna ve baskın kemiğe göre bölge.
 fn region_of(bone: &str, p: Vec3) -> u8 {
@@ -516,12 +547,13 @@ fn palette(civ: bool, outfit: usize, v: usize) -> [Color; 9] {
     let t = outfit % 3;
     let top = [(0.78, 0.09, 0.07), (0.95, 0.42, 0.06), (0.95, 0.72, 0.1)][t];
     // tür 0: koyu ceket içi siyah gömlek ve siyah eldiven
-    let inner = if t == 0 { (0.05, 0.05, 0.06) } else { top };
-    let pants = [(0.06, 0.06, 0.07), (0.13, 0.13, 0.15), (0.09, 0.11, 0.18), (0.12, 0.09, 0.07)][(v + t) % 4];
-    let shoes = if t == 0 || v % 2 == 0 { (0.03, 0.03, 0.03) } else { (0.17, 0.09, 0.05) };
+    let inner = if t == 0 { (0.1, 0.1, 0.12) } else { top };
+    // pantolon koyu gri / lacivert / kahve: gölgede bacaklar kaybolmasın
+    let pants = [(0.2, 0.21, 0.24), (0.28, 0.28, 0.3), (0.16, 0.2, 0.34), (0.3, 0.22, 0.16)][(v + t) % 4];
+    let shoes = if t == 0 || v % 2 == 0 { (0.07, 0.07, 0.08) } else { (0.3, 0.17, 0.09) };
     let skin = SKINS[(v * 3 + t + 1) % 4];
-    let hands = if t == 0 { (0.04, 0.04, 0.045) } else { skin };
-    [rgb(skin), rgb(HAIRS[(v * 3 + t) % 4]), rgb(top), rgb(inner), rgb((0.04, 0.04, 0.04)), rgb(pants), rgb(shoes), rgb(hands), rgb(top)]
+    let hands = if t == 0 { (0.09, 0.09, 0.1) } else { skin };
+    [rgb(skin), rgb(HAIRS[(v * 3 + t) % 4]), rgb(top), rgb(inner), rgb((0.08, 0.08, 0.08)), rgb(pants), rgb(shoes), rgb(hands), rgb(top)]
 }
 
 /// Boyalı örgü (önbellekten ya da yeni). Kaynak örgü yoksa None (eski görünüm kalır).

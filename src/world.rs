@@ -264,7 +264,7 @@ pub(crate) fn setup(
                     highlights: ColorGradingSection { gain: 1.02, ..default() },
                 },
                 MotionBlur { shutter_angle: 0.45, samples: 2 },
-                Projection::Perspective(PerspectiveProjection { fov: 62f32.to_radians(), ..default() }),
+                Projection::Perspective(PerspectiveProjection { fov: std::env::var("RUSTCOP_XZOOM").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(62.0).to_radians(), ..default() }),
                 Atmosphere::EARTH,
                 AtmosphereSettings::default(),
                 DistanceFog {
