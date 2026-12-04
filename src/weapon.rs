@@ -155,6 +155,7 @@ pub(crate) fn shoot(
     sfx: Option<Res<Sfx>>,
     time: Res<Time>,
     muzzle: Query<&GlobalTransform, With<ViewFlash>>,
+    (barrels, mut barrel_hits): (Query<(Entity, &GlobalTransform), With<Barrel>>, EventWriter<BarrelHit>),
 ) {
     let Some(art) = art else { return };
     let Some(sfx) = sfx else { return };
@@ -247,6 +248,25 @@ pub(crate) fn shoot(
             if better {
                 best = Some((t, part.owner, part.zone, gt.translation()));
             }
+        }
+    }
+
+    // patlayan varil: kurşunun ilk çarptığı şeyse patlar (barrel.rs işler)
+    let mut barrel: Option<(f32, Entity)> = None;
+    for (be, gt) in &barrels {
+        let c = gt.translation() + Vec3::Y * BARREL_H * 0.5;
+        if let Some((t, _)) = ray_aabb(o, d, c, Vec3::new(BARREL_R, BARREL_H * 0.5, BARREL_R)) {
+            if barrel.is_none_or(|(bt, _)| t < bt) {
+                barrel = Some((t, be));
+            }
+        }
+    }
+    if let Some((bt, be)) = barrel {
+        if wall.is_none_or(|(wt, _)| bt < wt) && best.is_none_or(|(at, ..)| bt < at) {
+            spawn_tracer(&mut commands, &art, muzzle_pos, o + d * bt, 260.0);
+            game.hits += 1;
+            barrel_hits.write(BarrelHit { barrel: be, cursor });
+            return;
         }
     }
 

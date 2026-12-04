@@ -57,6 +57,7 @@ pub(crate) fn bot_player(
     cam: Query<(&Camera, &GlobalTransform, &Transform), With<Camera3d>>,
     actors: Query<(Entity, &Actor, &Transform), Without<Camera3d>>,
     parts: Query<(&Part, &GlobalTransform)>,
+    barrels: Query<(Entity, &Transform), With<Barrel>>,
 ) {
     if !bot.on {
         return;
@@ -74,9 +75,63 @@ pub(crate) fn bot_player(
         return;
     }
     let Ok((camera, cam_gt, cam_tf)) = cam.single() else { return };
+    // patlayan varil: yarıçapında en az iki düşman varsa ve sivil yoksa varile ateş et.
+    // Yarıçapta bir düşman varken ikincisi yoldaysa (bekliyor / giriyor) ilkini bekletir: oyuncu gibi zamanlar.
+    let mut hold = [Vec3::ZERO; 4];
+    let mut n_hold = 0;
+    let mut barrel_aim: Option<(Entity, Vec3)> = None;
+    for (be, btf) in &barrels {
+        let bp = btf.translation;
+        let center = bp + Vec3::Y * BARREL_H * 0.5;
+        if !in_view(cam_tf.translation, *cam_tf.forward(), center, 0.95) || !los_clear(&walls, cam_tf.translation, center) {
+            continue;
+        }
+        let (mut inside, mut pending, mut civ) = (0, 0, false);
+        for (_, a, tf) in &actors {
+            match a.kind {
+                Kind::Civilian => civ |= a.state != State::Dying && (in_blast(bp, tf.translation) || in_blast(bp, a.home)),
+                Kind::Enemy => match a.state {
+                    State::Ready | State::Aiming | State::Firing if in_blast(bp, tf.translation) => inside += 1,
+                    State::Wait | State::Enter if in_blast(bp, a.home) => pending += 1,
+                    _ => {}
+                },
+            }
+        }
+        if civ {
+            continue;
+        }
+        if inside >= 2 {
+            barrel_aim = Some((be, center));
+            break;
+        }
+        if inside >= 1 && pending >= 1 && n_hold < hold.len() {
+            hold[n_hold] = bp;
+            n_hold += 1;
+        }
+    }
+    if let Some((be, center)) = barrel_aim {
+        if bot.target != Some(be) {
+            bot.target = Some(be);
+            bot.seen_t = 0.0;
+        }
+        bot.seen_t += dt;
+        if let Ok(v) = camera.world_to_viewport(cam_gt, center) {
+            bot.cursor = bot.cursor.lerp(v, (dt * 12.0).min(1.0));
+            if bot.seen_t > 0.3 && bot.cool <= 0.0 && bot.cursor.distance(v) < 6.0 {
+                bot.fire = true;
+                bot.cool = 0.35;
+            }
+        }
+        return;
+    }
     let mut best: Option<(f32, Entity, Vec3, bool)> = None;
     for (e, a, tf) in &actors {
         if a.kind != Kind::Enemy || !matches!(a.state, State::Ready | State::Aiming | State::Firing | State::Enter) {
+            continue;
+        }
+        // varil için bekletilen düşman (ateş etmek üzere değilse) hedef alınmaz
+        let urgent = matches!(a.state, State::Aiming | State::Firing) && a.t > a.fire_time * 0.6;
+        if !urgent && hold[..n_hold].iter().any(|&bp| in_blast(bp, tf.translation)) {
             continue;
         }
         if !actor_visible(&walls, cam_tf, tf.translation) {

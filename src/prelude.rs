@@ -1,6 +1,7 @@
 // Tüm modüllerin ortak içe aktarımı (davranış değişmeden bölme için).
 #![allow(unused_imports)]
 pub(crate) use crate::audio::*;
+pub(crate) use crate::barrel::*;
 pub(crate) use crate::bot::*;
 pub(crate) use crate::characters::*;
 pub(crate) use crate::config::*;

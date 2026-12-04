@@ -2,3 +2,5 @@
 test_log.txt
 tools/backup/main.rs.orig
 shot*.png
+test_log_run*.txt
+err.txt

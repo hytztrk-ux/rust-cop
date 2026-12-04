@@ -25,6 +25,7 @@ use crate::state::State;
 
 mod prelude;
 mod audio;
+mod barrel;
 mod bot;
 mod characters;
 mod config;
@@ -69,13 +70,15 @@ fn main() {
         .init_resource::<Game>()
         .insert_resource(Bot { on: bot_on, log: if bot_on { sep_lines } else { Vec::new() }, ..default() })
         .init_resource::<Walls>()
-        .add_systems(Startup, (setup, setup_gizmos))
+        .add_event::<BarrelHit>()
+        .add_systems(Startup, (setup, setup_gizmos, setup_barrels))
         .add_systems(PostStartup, collect_walls)
         .add_systems(
             Update,
             (
-                (camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, animate_rigs, enemy_fx, bot_report).chain(),
+                (camera_rail, check_stop_clear, actor_ai, reload_tick, bot_player, shoot, barrel_explode, animate_rigs, enemy_fx, bot_report).chain(),
                 draw_lockon,
+                blast_fx,
                 flying,
                 puffs,
                 tracers,
