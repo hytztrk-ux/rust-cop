@@ -21,16 +21,26 @@ pub(crate) struct MenuState {
     /// ayarlardan "Geri" ile dönülecek ekran
     pub(crate) back: Screen,
     built: Option<Screen>,
+    /// debug ekran görüntüsü başlangıcı (0 yok, 1 oyun, 2 boş şarjör)
+    debug_start: u8,
 }
 
 impl MenuState {
     pub(crate) fn new(bot: bool) -> Self {
         let mut screen = if bot { Screen::Playing } else { Screen::Title };
-        // yalnız debug derlemede: RUSTCOP_SCREEN=settings ayarlar ekranını doğrudan açar (ekran görüntüsü için)
-        if cfg!(debug_assertions) && !bot && std::env::var("RUSTCOP_SCREEN").as_deref() == Ok("settings") {
-            screen = Screen::Settings;
+        // yalnız debug derlemede (ekran görüntüsü için) RUSTCOP_SCREEN: settings = ayarlar, pause = duraklatma,
+        // play = doğrudan oyun, empty = oyun + boş şarjör ve 2 can
+        let mut debug_start = 0;
+        if cfg!(debug_assertions) && !bot {
+            match std::env::var("RUSTCOP_SCREEN").as_deref() {
+                Ok("settings") => screen = Screen::Settings,
+                Ok("pause") => screen = Screen::Paused,
+                Ok("play") => (screen, debug_start) = (Screen::Playing, 1),
+                Ok("empty") => (screen, debug_start) = (Screen::Playing, 2),
+                _ => {}
+            }
         }
-        Self { screen, back: Screen::Title, built: None }
+        Self { screen, back: Screen::Title, built: None, debug_start }
     }
     /// giriş ekranı ya da giriş ekranından açılan ayarlar (oyun arka planda değil)
     fn title_like(&self) -> bool {
@@ -79,15 +89,8 @@ pub(crate) struct MenuButton(Action);
 #[derive(Component)]
 pub(crate) struct Slider(SetField);
 #[derive(Component)]
-pub(crate) struct SliderFill(SetField);
-#[derive(Component)]
 pub(crate) struct ValueText(SetField);
 
-const BTN_BG: Color = Color::srgba(0.03, 0.04, 0.06, 0.72);
-const BTN_HOVER: Color = Color::srgba(1.0, 0.72, 0.18, 0.22);
-const BTN_PRESS: Color = Color::srgba(1.0, 0.72, 0.18, 0.55);
-const BTN_EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.25);
-const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.6);
 
 // ---------------------------------------------------------------- göreli nişan
 
@@ -150,25 +153,54 @@ pub(crate) fn aim_input(
 
 // ---------------------------------------------------------------- arayüz parçaları
 
-fn button(p: &mut ChildSpawnerCommands, font: &Handle<Font>, label: &str, action: Action, width: f32, height: f32, size: f32) {
-    p.spawn((
+/// Düğme metni (üzerine gelince rengi değişir).
+#[derive(Component)]
+pub(crate) struct ButtonLabel;
+
+/// Düğme görünümü: eğik plaka (menü), tuş (küçük - + < >), satır (aç/kapa anahtarı).
+#[derive(Component, Clone, Copy, PartialEq)]
+pub(crate) enum Look {
+    Plate,
+    Key,
+    Row,
+}
+
+/// Ayar değerine bağlı parça: kaydırıcı dolgusu/topuzu, anahtar topuzu/yatağı.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Bind {
+    Fill,
+    Knob,
+    Switch,
+    SwitchTrack,
+}
+#[derive(Component)]
+pub(crate) struct UiBind(SetField, Bind);
+
+const INK_TEXT: Color = Color::srgb(0.06, 0.05, 0.04);
+
+fn button(p: &mut ChildSpawnerCommands, font: &Handle<Font>, art: &UiArt, label: &str, action: Action, width: f32, height: f32, size: f32) {
+    let wide = width > 80.0;
+    let mut e = p.spawn((
         Button,
         MenuButton(action),
         Hover(false),
         Node {
             width: Val::Px(width),
             height: Val::Px(height),
-            padding: UiRect::left(Val::Px(if width > 80.0 { 18.0 } else { 0.0 })),
-            border: UiRect::left(Val::Px(3.0)),
+            padding: UiRect::left(Val::Px(if wide { width * 0.09 + 14.0 } else { 0.0 })),
+            border: if wide { UiRect::ZERO } else { UiRect::new(Val::Px(1.5), Val::Px(1.5), Val::Px(1.5), Val::Px(3.0)) },
             align_items: AlignItems::Center,
-            justify_content: if width > 80.0 { JustifyContent::FlexStart } else { JustifyContent::Center },
+            justify_content: if wide { JustifyContent::FlexStart } else { JustifyContent::Center },
             ..default()
         },
-        BackgroundColor(BTN_BG),
-        BorderColor(BTN_EDGE),
-    ))
-    .with_children(|b| {
-        b.spawn(text(font, label, size, HUD_WHITE));
+    ));
+    if wide {
+        e.insert((Look::Plate, plate(art, BTN_FILL), BackgroundColor(Color::NONE)));
+    } else {
+        e.insert((Look::Key, BackgroundColor(INK), BorderColor(CREAM), BorderRadius::all(Val::Px(3.0))));
+    }
+    e.with_children(|b| {
+        b.spawn((ButtonLabel, text(font, label, size, CREAM)));
     });
 }
 
@@ -184,14 +216,43 @@ fn overlay<'a>(commands: &'a mut Commands, alpha: f32) -> EntityCommands<'a> {
             align_items: AlignItems::Center,
             ..default()
         },
-        BackgroundColor(Color::srgba(0.01, 0.02, 0.04, alpha)),
+        BackgroundColor(Color::srgba(0.02, 0.018, 0.015, alpha)),
         GlobalZIndex(50),
     ))
 }
 
-fn build_title(commands: &mut Commands, font: &Handle<Font>) {
-    overlay(commands, 0.35).with_children(|root| {
-        // sol tarafta koyu şerit: menü okunur, liman sağda görünür
+/// Çerçeveli pano: üstte ve altta ikaz şeridi, pas turuncusu kenar.
+fn frame_panel(root: &mut ChildSpawnerCommands, art: &UiArt, pad: f32, f: impl FnOnce(&mut ChildSpawnerCommands)) {
+    root.spawn((
+        Node { flex_direction: FlexDirection::Column, border: UiRect::all(Val::Px(2.0)), ..default() },
+        BackgroundColor(Color::srgba(0.04, 0.036, 0.032, 0.97)),
+        BorderColor(RUST),
+        BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.6), Val::Px(8.0), Val::Px(10.0), Val::Px(0.0), Val::Px(14.0)),
+    ))
+    .with_children(|p| {
+        p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(10.0), ..default() }, stripe(art, false)));
+        p.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::axes(Val::Px(pad), Val::Px(20.0)), row_gap: Val::Px(10.0), ..default() })
+            .with_children(f);
+        p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(10.0), ..default() }, stripe(art, false)));
+    });
+}
+
+/// Eğik başlık + pas turuncusu alt çizgi.
+fn heading(p: &mut ChildSpawnerCommands, font: &Handle<Font>, s: &str) {
+    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), margin: UiRect::bottom(Val::Px(8.0)), ..default() }, tilt(-0.04)))
+        .with_children(|h| {
+            h.spawn(text(font, s, 54.0, YELLOW));
+            h.spawn((Node { width: Val::Px(110.0), height: Val::Px(5.0), ..default() }, BackgroundColor(RUST)));
+        });
+}
+
+fn hint(p: &mut ChildSpawnerCommands, font: &Handle<Font>, s: &str) {
+    p.spawn(text(font, s, 17.0, DIM));
+}
+
+fn build_title(commands: &mut Commands, font: &Handle<Font>, art: &UiArt) {
+    overlay(commands, 0.12).with_children(|root| {
+        // sol koyu sütun (sağ kenarında dikey ikaz şeridi): menü okunur, liman sağda görünür
         root.spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -201,77 +262,119 @@ fn build_title(commands: &mut Commands, font: &Handle<Font>) {
                 width: Val::Px(560.0),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
-                padding: UiRect::left(Val::Px(96.0)),
+                padding: UiRect::left(Val::Px(64.0)),
                 row_gap: Val::Px(12.0),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.01, 0.02, 0.04, 0.6)),
+            BackgroundColor(Color::srgba(0.03, 0.028, 0.025, 0.8)),
         ))
         .with_children(|p| {
-            p.spawn(text(font, "RUST COP", 112.0, ACCENT));
-            p.spawn(text(font, "LİMAN OPERASYONU", 24.0, DIM));
-            p.spawn((Node { width: Val::Px(340.0), height: Val::Px(3.0), margin: UiRect::vertical(Val::Px(18.0)), ..default() }, BackgroundColor(ACCENT)));
-            button(p, font, "Başla", Action::Start, 320.0, 54.0, 30.0);
-            button(p, font, "Ayarlar", Action::Settings, 320.0, 54.0, 30.0);
-            button(p, font, "Çıkış", Action::Quit, 320.0, 54.0, 30.0);
+            p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Px(14.0), ..default() }, stripe(art, true)));
+            // logo: rozet + RUST (pas) COP (sarı), eğik
+            p.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(12.0), ..default() }, tilt(-0.06))).with_children(|l| {
+                l.spawn((Node { width: Val::Px(80.0), height: Val::Px(80.0), ..default() }, ImageNode::new(art.badge.clone())));
+                l.spawn(text(font, "RUST", 96.0, RUST));
+                l.spawn(text(font, "COP", 96.0, YELLOW));
+            });
+            p.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(10.0), margin: UiRect::left(Val::Px(8.0)), ..default() }).with_children(|r| {
+                r.spawn((Node { padding: UiRect::axes(Val::Px(10.0), Val::Px(1.0)), ..default() }, BackgroundColor(YELLOW))).with_children(|t| {
+                    t.spawn((Text::new("LİMAN OPERASYONU"), TextFont { font: font.clone(), font_size: 22.0, ..default() }, TextColor(INK_TEXT)));
+                });
+                r.spawn((Node { width: Val::Px(150.0), height: Val::Px(10.0), ..default() }, stripe(art, false)));
+            });
+            p.spawn(Node { height: Val::Px(26.0), ..default() });
+            button(p, font, art, "Başla", Action::Start, 340.0, 56.0, 30.0);
+            button(p, font, art, "Ayarlar", Action::Settings, 340.0, 56.0, 30.0);
+            button(p, font, art, "Çıkış", Action::Quit, 340.0, 56.0, 30.0);
         });
+        // sağ alt: tuş ipuçları
         root.spawn((
-            Node { position_type: PositionType::Absolute, bottom: Val::Px(22.0), right: Val::Px(28.0), ..default() },
+            Node { position_type: PositionType::Absolute, bottom: Val::Px(18.0), right: Val::Px(22.0), align_items: AlignItems::Center, column_gap: Val::Px(7.0), padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)), ..default() },
+            BackgroundColor(INK),
         ))
-        .with_children(|p| {
-            p.spawn(text(font, "Sol tık: ateş   ·   Sağ tık / R / ekran kenarına ateş: şarjör   ·   Esc: duraklat", 18.0, DIM));
+        .with_children(|h| {
+            keycap(h, font, "SOL TIK");
+            hint(h, font, "ateş");
+            h.spawn(Node { width: Val::Px(8.0), ..default() });
+            keycap(h, font, "SAĞ TIK");
+            keycap(h, font, "R");
+            hint(h, font, "/ ekran kenarına ateş: şarjör");
+            h.spawn(Node { width: Val::Px(8.0), ..default() });
+            keycap(h, font, "ESC");
+            hint(h, font, "duraklat");
         });
     });
 }
 
-fn build_pause(commands: &mut Commands, font: &Handle<Font>) {
-    overlay(commands, 0.55).with_children(|root| {
-        root.spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(Val::Px(36.0), Val::Px(28.0)),
-                row_gap: Val::Px(12.0),
-                border: UiRect::left(Val::Px(3.0)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-            BorderColor(ACCENT),
-        ))
-        .with_children(|p| {
-            p.spawn(text(font, "DURAKLATILDI", 48.0, ACCENT));
-            p.spawn((Node { height: Val::Px(8.0), ..default() },));
-            button(p, font, "Devam", Action::Resume, 300.0, 50.0, 28.0);
-            button(p, font, "Ayarlar", Action::Settings, 300.0, 50.0, 28.0);
-            button(p, font, "Ana menü", Action::MainMenu, 300.0, 50.0, 28.0);
-            button(p, font, "Çıkış", Action::Quit, 300.0, 50.0, 28.0);
+fn build_pause(commands: &mut Commands, font: &Handle<Font>, art: &UiArt) {
+    overlay(commands, 0.5).with_children(|root| {
+        frame_panel(root, art, 44.0, |p| {
+            heading(p, font, "DURAKLATILDI");
+            button(p, font, art, "Devam", Action::Resume, 320.0, 52.0, 28.0);
+            button(p, font, art, "Ayarlar", Action::Settings, 320.0, 52.0, 28.0);
+            button(p, font, art, "Ana menü", Action::MainMenu, 320.0, 52.0, 28.0);
+            button(p, font, art, "Çıkış", Action::Quit, 320.0, 52.0, 28.0);
+            p.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), margin: UiRect::top(Val::Px(6.0)), ..default() }).with_children(|h| {
+                keycap(h, font, "ESC");
+                hint(h, font, "devam");
+            });
         });
     });
 }
 
-fn build_settings(commands: &mut Commands, font: &Handle<Font>, s: &GameSettings, dark: bool) {
-    overlay(commands, if dark { 0.7 } else { 0.6 }).with_children(|root| {
-        root.spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(Val::Px(40.0), Val::Px(28.0)),
-                row_gap: Val::Px(10.0),
-                border: UiRect::left(Val::Px(3.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.03, 0.04, 0.06, 0.82)),
-            BorderColor(ACCENT),
-        ))
-        .with_children(|p| {
-            p.spawn(text(font, "AYARLAR", 48.0, ACCENT));
-            p.spawn((Node { height: Val::Px(6.0), ..default() },));
+fn switch_on(s: &GameSettings, f: SetField) -> bool {
+    match f {
+        SetField::Fullscreen => s.fullscreen,
+        SetField::Shake => s.shake,
+        _ => false,
+    }
+}
+
+fn build_settings(commands: &mut Commands, font: &Handle<Font>, art: &UiArt, s: &GameSettings, dark: bool) {
+    overlay(commands, if dark { 0.62 } else { 0.5 }).with_children(|root| {
+        frame_panel(root, art, 40.0, |p| {
+            heading(p, font, "AYARLAR");
             for f in FIELDS {
                 p.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(12.0), height: Val::Px(46.0), ..default() }).with_children(|row| {
                     row.spawn(Node { width: Val::Px(230.0), ..default() }).with_children(|l| {
-                        l.spawn(text(font, GameSettings::label(f), 26.0, HUD_WHITE));
+                        l.spawn(text(font, GameSettings::label(f), 24.0, CREAM));
                     });
                     let slider = s.norm(f).is_some();
-                    button(row, font, if slider { "-" } else { "<" }, Action::Step(f, -1), 40.0, 40.0, 28.0);
+                    let toggle = matches!(f, SetField::Fullscreen | SetField::Shake);
+                    if toggle {
+                        // aç/kapa anahtarı: tüm satır tıklanır
+                        row.spawn((
+                            Button,
+                            MenuButton(Action::Step(f, 1)),
+                            Hover(false),
+                            Look::Row,
+                            Node { width: Val::Px(364.0), height: Val::Px(40.0), align_items: AlignItems::Center, column_gap: Val::Px(14.0), padding: UiRect::left(Val::Px(4.0)), ..default() },
+                            BackgroundColor(Color::NONE),
+                            BorderRadius::all(Val::Px(3.0)),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((
+                                UiBind(f, Bind::SwitchTrack),
+                                Node { width: Val::Px(66.0), height: Val::Px(28.0), border: UiRect::all(Val::Px(2.0)), ..default() },
+                                BackgroundColor(if switch_on(s, f) { YELLOW } else { Color::srgb(0.2, 0.19, 0.18) }),
+                                BorderColor(CREAM),
+                                BorderRadius::all(Val::Px(14.0)),
+                            ))
+                            .with_children(|t| {
+                                t.spawn((
+                                    UiBind(f, Bind::Switch),
+                                    Node { position_type: PositionType::Absolute, top: Val::Px(2.0), left: Val::Px(if switch_on(s, f) { 38.0 } else { 2.0 }), width: Val::Px(20.0), height: Val::Px(20.0), ..default() },
+                                    BackgroundColor(CREAM),
+                                    BorderRadius::MAX,
+                                ));
+                            });
+                            b.spawn((ValueText(f), text(font, &s.value_text(f), 24.0, YELLOW)));
+                        });
+                        return;
+                    }
+                    button(row, font, art, if slider { "-" } else { "<" }, Action::Step(f, -1), 40.0, 40.0, 26.0);
                     if slider {
+                        let n = s.norm(f).unwrap_or(0.0);
                         row.spawn((
                             Button,
                             Slider(f),
@@ -281,38 +384,53 @@ fn build_settings(commands: &mut Commands, font: &Handle<Font>, s: &GameSettings
                         .with_children(|track| {
                             track
                                 .spawn((
-                                    Node { width: Val::Percent(100.0), height: Val::Px(8.0), ..default() },
-                                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.14)),
-                                    BorderRadius::all(Val::Px(2.0)),
+                                    Node { width: Val::Percent(100.0), height: Val::Px(10.0), ..default() },
+                                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)),
+                                    Outline::new(Val::Px(1.0), Val::ZERO, Color::srgba(1.0, 0.96, 0.88, 0.35)),
                                 ))
                                 .with_children(|t| {
-                                    t.spawn((
-                                        SliderFill(f),
-                                        Node { width: Val::Percent(s.norm(f).unwrap_or(0.0) * 100.0), height: Val::Percent(100.0), ..default() },
-                                        BackgroundColor(ACCENT),
-                                        BorderRadius::all(Val::Px(2.0)),
-                                    ));
+                                    t.spawn((UiBind(f, Bind::Fill), Node { width: Val::Percent(n * 100.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(RUST)));
                                 });
+                            track.spawn((
+                                UiBind(f, Bind::Knob),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Percent(n * 100.0),
+                                    top: Val::Px(4.0),
+                                    margin: UiRect::left(Val::Px(-7.0)),
+                                    width: Val::Px(14.0),
+                                    height: Val::Px(28.0),
+                                    border: UiRect::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(YELLOW),
+                                BorderColor(INK_TEXT),
+                                BorderRadius::all(Val::Px(2.0)),
+                            ));
                         });
                     } else {
-                        row.spawn(Node { width: Val::Px(260.0), justify_content: JustifyContent::Center, ..default() }).with_children(|v| {
-                            v.spawn((ValueText(f), text(font, &s.value_text(f), 26.0, ACCENT)));
-                        });
+                        row.spawn((Node { width: Val::Px(260.0), height: Val::Px(36.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5))))
+                            .with_children(|v| {
+                                v.spawn((ValueText(f), text(font, &s.value_text(f), 24.0, YELLOW)));
+                            });
                     }
-                    button(row, font, if slider { "+" } else { ">" }, Action::Step(f, 1), 40.0, 40.0, 28.0);
+                    button(row, font, art, if slider { "+" } else { ">" }, Action::Step(f, 1), 40.0, 40.0, 26.0);
                     row.spawn(Node { width: Val::Px(90.0), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|v| {
                         if slider {
-                            v.spawn((ValueText(f), text(font, &s.value_text(f), 26.0, ACCENT)));
+                            v.spawn((ValueText(f), text(font, &s.value_text(f), 24.0, YELLOW)));
                         }
                     });
                 });
             }
             if fps_env_override() {
-                p.spawn(text(font, "Not: FPS sınırı ortam değişkeniyle (RUSTCOP_FPS_CAP / RUSTCOP_NOVSYNC) belirleniyor.", 17.0, DIM));
+                hint(p, font, "Not: FPS sınırı ortam değişkeniyle (RUSTCOP_FPS_CAP / RUSTCOP_NOVSYNC) belirleniyor.");
             }
-            p.spawn(Node { column_gap: Val::Px(14.0), margin: UiRect::top(Val::Px(14.0)), ..default() }).with_children(|b| {
-                button(b, font, "Varsayılana dön", Action::Defaults, 260.0, 48.0, 26.0);
-                button(b, font, "Geri", Action::Back, 180.0, 48.0, 26.0);
+            p.spawn(Node { column_gap: Val::Px(16.0), align_items: AlignItems::Center, margin: UiRect::top(Val::Px(12.0)), ..default() }).with_children(|b| {
+                button(b, font, art, "Varsayılana dön", Action::Defaults, 290.0, 50.0, 26.0);
+                button(b, font, art, "Geri", Action::Back, 200.0, 50.0, 26.0);
+                b.spawn(Node { width: Val::Px(10.0), ..default() });
+                keycap(b, font, "ESC");
+                hint(b, font, "geri");
             });
         });
     });
@@ -347,7 +465,8 @@ pub(crate) fn escape_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<MenuS
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn menu_buttons(
     mut commands: Commands,
-    mut q: Query<(&Interaction, &MenuButton, &mut Hover, &mut BackgroundColor, &mut BorderColor), Changed<Interaction>>,
+    mut q: Query<(&Interaction, &MenuButton, &mut Hover, &mut BackgroundColor, Option<&mut ImageNode>, &mut Node, &Look, &Children), Changed<Interaction>>,
+    mut labels: Query<&mut TextColor, With<ButtonLabel>>,
     mut menu: ResMut<MenuState>,
     mut settings: ResMut<GameSettings>,
     mut game: ResMut<Game>,
@@ -356,12 +475,38 @@ pub(crate) fn menu_buttons(
     mut exit: EventWriter<AppExit>,
     mut aim: ResMut<Aim>,
 ) {
-    for (inter, btn, mut hover, mut bg, mut edge) in &mut q {
+    if menu.debug_start > 0 {
+        aim.fresh = true;
+        if menu.debug_start == 2 {
+            game.ammo = 0;
+            game.lives = 2;
+        }
+        menu.debug_start = 0;
+    }
+    for (inter, btn, mut hover, mut bg, img, mut node, look, kids) in &mut q {
+        // görünüm: plaka üzerine gelince sarıya döner ve sağa kayar, basınca pas turuncusu
+        let (fill, label, shift) = match (*inter, *look) {
+            (Interaction::None, Look::Row) => (Color::NONE, CREAM, 0.0),
+            (Interaction::Hovered, Look::Row) => (Color::srgba(1.0, 0.8, 0.1, 0.14), CREAM, 0.0),
+            (Interaction::Pressed, Look::Row) => (Color::srgba(0.86, 0.36, 0.1, 0.35), CREAM, 0.0),
+            (Interaction::None, _) => (BTN_FILL, CREAM, 0.0),
+            (Interaction::Hovered, _) => (YELLOW, INK_TEXT, 12.0),
+            (Interaction::Pressed, _) => (RUST, CREAM, 16.0),
+        };
+        if let Some(mut img) = img {
+            img.color = fill;
+            node.margin.left = Val::Px(shift);
+        } else {
+            bg.0 = fill;
+        }
+        for k in kids.iter() {
+            if let Ok(mut c) = labels.get_mut(k) {
+                c.0 = label;
+            }
+        }
         match *inter {
             Interaction::None => {
                 hover.0 = false;
-                bg.0 = BTN_BG;
-                edge.0 = BTN_EDGE;
             }
             Interaction::Hovered => {
                 if !hover.0 {
@@ -370,13 +515,9 @@ pub(crate) fn menu_buttons(
                         play(&mut commands, &s.tick, 0.35, 1.25);
                     }
                 }
-                bg.0 = BTN_HOVER;
-                edge.0 = ACCENT;
             }
             Interaction::Pressed => {
                 hover.0 = true;
-                bg.0 = BTN_PRESS;
-                edge.0 = ACCENT;
                 if let Some(s) = &sfx {
                     play(&mut commands, &s.click, 0.7, 1.0);
                 }
@@ -429,25 +570,25 @@ pub(crate) fn sliders(q: Query<(&Interaction, &RelativeCursorPosition, &Slider)>
 }
 
 /// Ekran değişince menüyü yeniden kur.
-pub(crate) fn build_menus(mut commands: Commands, mut menu: ResMut<MenuState>, roots: Query<Entity, With<MenuRoot>>, font: Option<Res<UiFont>>, settings: Res<GameSettings>) {
+pub(crate) fn build_menus(mut commands: Commands, mut menu: ResMut<MenuState>, roots: Query<Entity, With<MenuRoot>>, font: Option<Res<UiFont>>, art: Option<Res<UiArt>>, settings: Res<GameSettings>) {
     if menu.built == Some(menu.screen) {
         return;
     }
-    let Some(font) = font else { return };
+    let (Some(font), Some(art)) = (font, art) else { return };
     for e in &roots {
         commands.entity(e).despawn();
     }
     match menu.screen {
-        Screen::Title => build_title(&mut commands, &font.0),
-        Screen::Paused => build_pause(&mut commands, &font.0),
-        Screen::Settings => build_settings(&mut commands, &font.0, &settings, menu.back == Screen::Title),
+        Screen::Title => build_title(&mut commands, &font.0, &art),
+        Screen::Paused => build_pause(&mut commands, &font.0, &art),
+        Screen::Settings => build_settings(&mut commands, &font.0, &art, &settings, menu.back == Screen::Title),
         Screen::Playing => {}
     }
     menu.built = Some(menu.screen);
 }
 
 /// Sonuç / oyun bitti ekranında "Ana menü" düğmesi (başka yere tıklamak eskisi gibi yeniden başlatır).
-pub(crate) fn results_button(mut commands: Commands, menu: Res<MenuState>, game: Res<Game>, bot: Res<Bot>, roots: Query<Entity, With<ResultsRoot>>, font: Option<Res<UiFont>>) {
+pub(crate) fn results_button(mut commands: Commands, menu: Res<MenuState>, game: Res<Game>, bot: Res<Bot>, roots: Query<Entity, With<ResultsRoot>>, font: Option<Res<UiFont>>, art: Option<Res<UiArt>>) {
     let want = !bot.on && menu.screen == Screen::Playing && game.phase != Phase::Playing && game.phase_t > 1.0;
     if want == !roots.is_empty() {
         return;
@@ -458,7 +599,7 @@ pub(crate) fn results_button(mut commands: Commands, menu: Res<MenuState>, game:
         }
         return;
     }
-    let Some(font) = font else { return };
+    let (Some(font), Some(art)) = (font, art) else { return };
     commands
         .spawn((
             ResultsRoot,
@@ -466,22 +607,46 @@ pub(crate) fn results_button(mut commands: Commands, menu: Res<MenuState>, game:
             GlobalZIndex(60),
         ))
         .with_children(|p| {
-            button(p, &font.0, "Ana menü", Action::MainMenu, 240.0, 48.0, 26.0);
+            button(p, &font.0, &art, "Ana menü", Action::MainMenu, 260.0, 50.0, 26.0);
         });
 }
 
 /// Ayar değerlerini (yazı ve kaydırıcı doluluğu) güncelle.
-pub(crate) fn refresh_values(settings: Res<GameSettings>, mut texts: Query<(&ValueText, &mut Text)>, mut fills: Query<(&SliderFill, &mut Node)>) {
+pub(crate) fn refresh_values(settings: Res<GameSettings>, mut texts: Query<(&ValueText, &mut Text)>, mut binds: Query<(&UiBind, &mut Node, Option<&mut BackgroundColor>)>) {
     for (v, mut t) in &mut texts {
         let s = settings.value_text(v.0);
         if t.0 != s {
             t.0 = s;
         }
     }
-    for (f, mut n) in &mut fills {
-        let w = Val::Percent(settings.norm(f.0).unwrap_or(0.0) * 100.0);
-        if n.width != w {
-            n.width = w;
+    for (b, mut n, bg) in &mut binds {
+        let v = Val::Percent(settings.norm(b.0).unwrap_or(0.0) * 100.0);
+        let on = switch_on(&settings, b.0);
+        match b.1 {
+            Bind::Fill => {
+                if n.width != v {
+                    n.width = v;
+                }
+            }
+            Bind::Knob => {
+                if n.left != v {
+                    n.left = v;
+                }
+            }
+            Bind::Switch => {
+                let x = Val::Px(if on { 38.0 } else { 2.0 });
+                if n.left != x {
+                    n.left = x;
+                }
+            }
+            Bind::SwitchTrack => {
+                if let Some(mut bg) = bg {
+                    let c = if on { YELLOW } else { Color::srgb(0.2, 0.19, 0.18) };
+                    if bg.0 != c {
+                        bg.0 = c;
+                    }
+                }
+            }
         }
     }
 }

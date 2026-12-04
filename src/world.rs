@@ -442,9 +442,7 @@ pub(crate) fn setup(
         ricochet: assets.load("sounds/ricochet.ogg"),
         hurt: assets.load("sounds/hurt.ogg"),
     });
-    let font: Handle<Font> = assets.load("fonts/Rajdhani-Bold.ttf");
-    commands.insert_resource(UiFont(font.clone()));
-    spawn_ui(&mut commands, &font);
+    // arayüz (yazı tipi, görseller, HUD): hud.rs setup_hud
 }
 
 /// İlk karede her karakter ve efekt türü bir kez çizilsin: gölgelendiriciler önceden derlenir,

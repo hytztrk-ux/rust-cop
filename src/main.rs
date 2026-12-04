@@ -85,7 +85,7 @@ fn main() {
         .init_resource::<Walls>()
         .add_event::<BarrelHit>()
         .add_event::<CarHit>()
-        .add_systems(Startup, (setup, setup_gizmos, setup_barrels, setup_car))
+        .add_systems(Startup, (setup, setup_gizmos, setup_barrels, setup_car, setup_hud))
         .add_systems(Update, mannequin_ready)
         // manken: kollar animasyondan sonra, dönüşüm yayılımından önce (eller yukarı)
         .add_systems(PostUpdate, mannequin_pose.after(bevy::app::Animation).before(bevy::transform::TransformSystem::TransformPropagate))
