@@ -11,3 +11,10 @@ err_*.txt
 *_status.txt
 *_stage.txt
 civfix_stderr.txt
+assets_src/
+NOTES.md
+assets/sprites/
+tools/art/
+tools/backup/
+Claude outputs/
+tools/inspect_gltf.py
