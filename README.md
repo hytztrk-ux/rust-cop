@@ -22,9 +22,8 @@
 
 ---
 
-<!-- GIF: 8-10 s of gameplay (barrel blast, car coming apart) goes here -->
 <p align="center">
-  <img src="assets/screens/car_damaged.png" alt="The car at area 5 after a few too many hits: on fire, one tyre flat, a mirror gone" width="760">
+  <img src="assets/screens/gameplay.gif" alt="The car at area 5 after a few too many hits: on fire, one tyre flat, a mirror gone" width="760">
 </p>
 
 ## Why look at this?

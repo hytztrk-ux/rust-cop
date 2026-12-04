@@ -22,9 +22,8 @@
 
 ---
 
-<!-- GIF: 8-10 s of gameplay (barrel blast, car coming apart) goes here -->
 <p align="center">
-  <img src="assets/screens/car_damaged.png" alt="第 5 区的汽车，多挨了几枪之后：起火、一只轮胎瘪了、后视镜也掉了" width="760">
+  <img src="assets/screens/gameplay.gif" alt="第 5 区的汽车，多挨了几枪之后：起火、一只轮胎瘪了、后视镜也掉了" width="760">
 </p>
 
 ## 为什么值得一看？

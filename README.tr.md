@@ -22,9 +22,8 @@
 
 ---
 
-<!-- GIF: 8-10 s of gameplay (barrel blast, car coming apart) goes here -->
 <p align="center">
-  <img src="assets/screens/car_damaged.png" alt="5. bölgedeki araba, birkaç kurşun fazla yedikten sonra: yanıyor, bir lastiği inik, aynası kopmuş" width="760">
+  <img src="assets/screens/gameplay.gif" alt="5. bölgedeki araba, birkaç kurşun fazla yedikten sonra: yanıyor, bir lastiği inik, aynası kopmuş" width="760">
 </p>
 
 ## Neden bakmalı?
