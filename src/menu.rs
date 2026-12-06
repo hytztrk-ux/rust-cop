@@ -4,7 +4,7 @@
 use bevy::audio::AudioSinkPlayback;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use bevy::window::{CursorGrabMode, PrimaryWindow};
+use bevy::window::{CursorGrabMode, PrimaryWindow, WindowFocused};
 use crate::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,6 +61,28 @@ pub(crate) struct Aim {
     active: bool,
     /// yeni oyun: nişan ekran ortasından başlar
     fresh: bool,
+    /// pencere odağının en son geri geldiği an (gerçek zaman, sn)
+    refocus: Option<f32>,
+    /// odağı geri veren tıklama: bu kısa süre içinde başlayan tıklama ateş / şarjör sayılmaz (weapon.rs shoot)
+    pub(crate) block_click: bool,
+}
+
+/// Odağı veren tıklamanın yok sayıldığı süre (sn). Odak olayı ile tıklama aynı ya da ardışık karelerde gelebilir.
+const REFOCUS_GRACE: f32 = 0.25;
+
+/// Pencere odağı gidince (alt-tab, Win tuşu, bildirim) oyun duraklatılır: düşmanlar ateşe devam etmesin.
+/// Odak geri gelince o an kaydedilir; aim_input bu süreden sonra tıklamaya izin verir. Bot kipinde yok.
+pub(crate) fn focus_pause(mut events: EventReader<WindowFocused>, mut menu: ResMut<MenuState>, mut aim: ResMut<Aim>, bot: Res<Bot>, real: Res<Time<Real>>) {
+    for ev in events.read() {
+        if bot.on {
+            continue;
+        }
+        if ev.focused {
+            aim.refocus = Some(real.elapsed_secs());
+        } else if menu.screen == Screen::Playing {
+            menu.screen = Screen::Paused;
+        }
+    }
 }
 
 #[derive(Component)]
@@ -104,12 +126,15 @@ pub(crate) fn aim_input(
     game: Res<Game>,
     settings: Res<GameSettings>,
     bot: Res<Bot>,
+    real: Res<Time<Real>>,
     mut aim: ResMut<Aim>,
 ) {
     if bot.on {
         return;
     }
     let Ok(mut w) = windows.single_mut() else { return };
+    // odak yoksa ya da yeni geldiyse tıklama ateş sayılmaz
+    aim.block_click = !w.focused || aim.refocus.is_some_and(|t| real.elapsed_secs() - t < REFOCUS_GRACE);
     let size = Vec2::new(w.width(), w.height());
     let max = (size - Vec2::ONE).max(Vec2::ZERO);
     let scale = w.scale_factor();
@@ -438,13 +463,42 @@ fn build_settings(commands: &mut Commands, font: &Handle<Font>, art: &UiArt, s: 
 
 // ---------------------------------------------------------------- sistemler (PostUpdate)
 
-/// Yeni oyun: aktörleri kaldır, oyun durumunu sıfırla (sonuç ekranındaki tıklamayla aynı yol).
-fn reset_run(commands: &mut Commands, game: &mut Game, actors: &Query<Entity, With<Actor>>, aim: &mut Aim) {
+/// Yeni oyun: aktörleri kaldır, oyun durumunu sıfırla, dünyayı (variller, araba, efekt artıkları) baştan kur.
+/// Tek yol: menüdeki "Başla" / "Ana menü" ve sonuç / oyun bitti ekranındaki tıklama (hud.rs phase_control).
+pub(crate) fn reset_run(commands: &mut Commands, game: &mut Game, actors: &Query<Entity, With<Actor>>, aim: &mut Aim) {
     for e in actors {
         commands.entity(e).despawn();
     }
     *game = Game::default();
     aim.fresh = true;
+    commands.queue(reset_world);
+}
+
+/// Önceki oyunun dünyadaki izleri: patlama / duman / kıvılcım / uçan parça / izli mermi / açılır yazı,
+/// kurşun deliği ve is lekesi silinir; variller ve araba (parçalar, kademe, hasar, çökme, ateş/duman)
+/// Startup'taki kurulum sistemleriyle yeniden kurulur.
+fn reset_world(world: &mut World) {
+    use bevy::ecs::system::RunSystemOnce;
+    let marks: Vec<Handle<Mesh>> = [world.get_resource::<Art>().map(|a| a.hole.clone()), world.get_resource::<BarrelArt>().map(|b| b.scorch.clone())]
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut doomed: Vec<Entity> = world
+        .query_filtered::<Entity, Or<(With<Fireball>, With<BlastLight>, With<Debris>, With<Flying>, With<Puff>, With<Tracer>, With<Popup>, With<Barrel>)>>()
+        .iter(world)
+        .collect();
+    doomed.extend(world.query::<(Entity, &Mesh3d)>().iter(world).filter(|(_, m)| marks.contains(&m.0)).map(|(e, _)| e));
+    if let Some(car) = world.get_resource::<Car>() {
+        doomed.push(car.root);
+    }
+    for e in doomed {
+        // çocuklar ebeveynle birlikte silinmiş olabilir
+        if let Ok(em) = world.get_entity_mut(e) {
+            em.despawn();
+        }
+    }
+    let _ = world.run_system_once(setup_barrels);
+    let _ = world.run_system_once(setup_car);
 }
 
 /// Esc: oyunda duraklatır, duraklatmada devam eder, ayarlarda geri döner. Bot kipinde yok.
@@ -612,11 +666,14 @@ pub(crate) fn results_button(mut commands: Commands, menu: Res<MenuState>, game:
 }
 
 /// Ayar değerlerini (yazı ve kaydırıcı doluluğu) güncelle.
-pub(crate) fn refresh_values(settings: Res<GameSettings>, mut texts: Query<(&ValueText, &mut Text)>, mut binds: Query<(&UiBind, &mut Node, Option<&mut BackgroundColor>)>) {
-    for (v, mut t) in &mut texts {
-        let s = settings.value_text(v.0);
-        if t.0 != s {
-            t.0 = s;
+pub(crate) fn refresh_values(settings: Res<GameSettings>, mut texts: Query<(&ValueText, &mut Text)>, fresh: Query<(), Added<ValueText>>, mut binds: Query<(&UiBind, &mut Node, Option<&mut BackgroundColor>)>) {
+    // metinler yalnız ayar değişince ya da yeni oluşunca yeniden yazılır (her karede String üretilmez)
+    if settings.is_changed() || !fresh.is_empty() {
+        for (v, mut t) in &mut texts {
+            let s = settings.value_text(v.0);
+            if t.0 != s {
+                t.0 = s;
+            }
         }
     }
     for (b, mut n, bg) in &mut binds {

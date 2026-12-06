@@ -190,6 +190,8 @@ pub(crate) struct Game {
     pub(crate) ambush_done: usize,
     pub(crate) spawned: bool,
     pub(crate) arrived_for: f32,
+    /// Durak temizlendi, kamera kalkmadan önceki dinlenme anı: kalan süre (None = bekleme yok).
+    pub(crate) clear_hold: Option<f32>,
     pub(crate) hurt: f32,
     pub(crate) shake: f32,
     pub(crate) recoil: f32,
@@ -222,6 +224,7 @@ impl Default for Game {
             ambush_done: 0,
             spawned: false,
             arrived_for: 0.0,
+            clear_hold: None,
             hurt: 0.0,
             shake: 0.0,
             recoil: 0.0,
@@ -239,7 +242,8 @@ impl Default for Game {
 
 impl Game {
     pub(crate) fn damage(&mut self) {
-        self.lives -= 1;
+        // aynı karede birden çok isabet (iki atıcı, patlamada iki sivil) canı eksiye düşürmesin
+        self.lives = (self.lives - 1).max(0);
         self.hurt = 0.45;
         self.shake = 0.35;
     }

@@ -236,11 +236,8 @@ pub(crate) fn barrel_explode(
                 bot.log.push(line);
             }
         }
-        // ses: mevcut sesler yavaşlatılıp üst üste: derin gümbürtü + metal çınlaması
-        play(&mut commands, &sfx.shot, 1.0, 0.42);
-        play(&mut commands, &sfx.enemy_shot, 1.0, 0.5);
-        play(&mut commands, &sfx.hit, 0.8, 0.45);
-        play(&mut commands, &sfx.ricochet, 0.5, 0.55);
+        // ses: patlama
+        play(&mut commands, &sfx.explosion, 0.9, 0.95 + jitter(center.x + center.z) * 0.1);
         // parlama ışığı
         commands.spawn((
             PointLight { intensity: BLAST_LIGHT, range: 22.0, color: Color::srgb(1.0, 0.65, 0.3), shadows_enabled: false, ..default() },

@@ -387,7 +387,7 @@ pub(crate) fn frame_stats(frames: &[f32]) -> String {
     let n = frames.len();
     let total: f32 = frames.iter().sum();
     let mut sorted = frames.to_vec();
-    sorted.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    sorted.sort_by(|a, b| b.total_cmp(a));
     let k = (n / 100).max(1);
     let low: f32 = sorted[..k].iter().sum::<f32>() / k as f32;
     let over = |ms: f32| frames.iter().filter(|&&d| d * 1000.0 > ms).count();
@@ -404,8 +404,8 @@ pub(crate) fn frame_stats(frames: &[f32]) -> String {
     let jitter: f32 = frames.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f32>() / (n.max(2) - 1) as f32;
     format!(
         "fps: ort {:.1}  %1 dusuk {:.1}  en kotu kare {:.1} ms  medyan {:.2} ms  jitter {:.2} ms  kare {}  >16.7ms: {}  >33ms: {}\nhist: {}",
-        n as f32 / total,
-        1.0 / low,
+        if total > 0.0 { n as f32 / total } else { 0.0 },
+        if low > 0.0 { 1.0 / low } else { 0.0 },
         sorted[0] * 1000.0,
         sorted[n / 2] * 1000.0,
         jitter * 1000.0,

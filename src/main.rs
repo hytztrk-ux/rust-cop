@@ -117,11 +117,11 @@ fn main() {
             ),
         )
         // göreli nişan: oyun sistemleri imleci okumadan önce
-        .add_systems(PreUpdate, aim_input.after(bevy::input::InputSystem))
+        .add_systems(PreUpdate, (focus_pause, aim_input).chain().after(bevy::input::InputSystem))
         // menüler oyun sistemlerinden sonra: menü tıklaması aynı karede ateş sayılmaz
         .add_systems(
             PostUpdate,
-            (escape_key, menu_buttons, sliders, build_menus, results_button, refresh_values, screen_effects, hud_visibility, apply_settings).chain(),
+            (escape_key, menu_buttons, sliders, build_menus, results_button, refresh_values, screen_effects, music_control, hud_visibility, apply_settings).chain(),
         )
         .add_systems(Last, frame_limiter)
         .run();

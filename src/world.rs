@@ -290,7 +290,7 @@ pub(crate) fn setup(
     // --- zemin: dokulu beton rıhtım, deniz, şerit çizgileri
     let concrete = { let maps = tex.ground.clone(); surface(&mut materials, &mut tex, maps, Color::srgb(0.95, 0.95, 0.93), 0.88, 0.0) };
     let ground_mesh = retile(Plane3d::default().mesh().size(70.0, 110.0).build(), 5.0, Vec3::new(-2.0, 0.0, -5.0));
-    commands.spawn((Mesh3d(meshes.add(ground_mesh)), MeshMaterial3d(concrete), Transform::from_xyz(-2.0, 0.0, -5.0)));
+    commands.spawn((Mesh3d(meshes.add(ground_mesh)), MeshMaterial3d(concrete), Transform::from_xyz(-2.0, 0.0, -5.0), NotShadowCaster));
     let sea = materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.2, 0.33), perceptual_roughness: 0.12, reflectance: 0.5, ..default() });
     commands.spawn((Mesh3d(meshes.add(Plane3d::default().mesh().size(500.0, 500.0))), MeshMaterial3d(sea), Transform::from_xyz(0.0, -0.6, 0.0), NotShadowCaster));
     // rıhtım kenarı: beton duvar (denize iner)
@@ -441,6 +441,10 @@ pub(crate) fn setup(
         hit: assets.load("sounds/hit.ogg"),
         ricochet: assets.load("sounds/ricochet.ogg"),
         hurt: assets.load("sounds/hurt.ogg"),
+        civilian: assets.load("sounds/civilian.ogg"),
+        explosion: assets.load("sounds/explosion.ogg"),
+        clear: assets.load("sounds/clear.ogg"),
+        music: assets.load("sounds/music.ogg"),
     });
     // arayüz (yazı tipi, görseller, HUD): hud.rs setup_hud
 }

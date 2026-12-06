@@ -126,15 +126,15 @@ pub(crate) fn camera_rail(
         // Virtua Cop gibi: kamera duraksa da nişan alan düşmana doğru hafifçe döner
         if game.phase == Phase::Playing {
             let base_rot = stop_transform(stop).rotation;
-            let threats: Vec<Vec3> = actors
+            // tehdit konumlarının toplamı ve sayısı (Vec ayırmadan)
+            let (sum, count) = actors
                 .iter()
                 .filter(|(a, _)| a.kind == Kind::Enemy && matches!(a.state, State::Aiming | State::Firing | State::Ready))
-                .map(|(_, t)| t.translation)
-                .collect();
-            let want = if threats.is_empty() {
+                .fold((Vec3::ZERO, 0u32), |(s, n), (_, t)| (s + t.translation, n + 1));
+            let want = if count == 0 {
                 base_rot
             } else {
-                let focus = threats.iter().copied().sum::<Vec3>() / threats.len() as f32 + Vec3::Y * 1.2;
+                let focus = sum / count as f32 + Vec3::Y * 1.2;
                 let look = Transform::from_translation(game.base.translation).looking_at(focus, Vec3::Y).rotation;
                 base_rot.slerp(look, 0.3)
             };
@@ -161,8 +161,30 @@ pub(crate) fn camera_rail(
 }
 
 /// Duraktaki düşmanlar bitince kamera akmaya devam eder.
-pub(crate) fn check_stop_clear(mut commands: Commands, mut game: ResMut<Game>, actors: Query<(Entity, &Actor)>) {
-    if game.phase != Phase::Playing || game.moving || game.arrived_for < 0.6 {
+pub(crate) fn check_stop_clear(mut commands: Commands, mut game: ResMut<Game>, actors: Query<(Entity, &Actor)>, time: Res<Time>, sfx: Option<Res<Sfx>>) {
+    // can bittiyse durak temizlenmiş sayılmaz: GAME OVER'a phase_control karar verir (sonuç ekranı yok)
+    if game.phase != Phase::Playing || game.moving || game.lives <= 0 {
+        return;
+    }
+    // dinlenme anı: oyun zamanıyla sayar (duraklatınca sistem zaten çalışmaz); bitince kamera kalkar / sonuç ekranı
+    if let Some(left) = game.clear_hold {
+        let left = left - time.delta_secs();
+        if left > 0.0 {
+            game.clear_hold = Some(left);
+            // bant, bekleme süresi kadar ekranda kalsın (hud_banner kendi sayacıyla erken silmesin)
+            if game.banner == CLEAR_BANNER {
+                game.banner_t = left + 0.05;
+            }
+            return;
+        }
+        game.clear_hold = None;
+        if game.banner == CLEAR_BANNER {
+            game.banner_t = 0.0;
+        }
+        advance_stop(&mut game);
+        return;
+    }
+    if game.arrived_for < 0.6 {
         return;
     }
     if actors.iter().any(|(_, a)| a.kind == Kind::Enemy && !a.ambush && a.state != State::Dying) {
@@ -174,6 +196,21 @@ pub(crate) fn check_stop_clear(mut commands: Commands, mut game: ResMut<Game>, a
             commands.entity(e).despawn();
         }
     }
+    // SES: bolge temizlendi
+    if let Some(sfx) = &sfx {
+        play(&mut commands, &sfx.clear, 0.7, 1.0);
+    }
+    game.clear_hold = Some(CLEAR_HOLD);
+    // son durakta bant yok: sonuç ekranı "STAGE CLEAR!" ile zaten duyuruyor, sadece soluk alma payı
+    if game.stop + 1 < STOPS.len() {
+        game.show(CLEAR_BANNER, CLEAR_HOLD + 0.05);
+    }
+}
+
+const CLEAR_BANNER: &str = "AREA CLEAR";
+
+/// Dinlenme bitti: son duraksa sonuç ekranı, değilse kamera sonraki durağa akar.
+fn advance_stop(game: &mut Game) {
     if game.stop + 1 >= STOPS.len() {
         game.phase = Phase::Results;
         game.phase_t = 0.0;

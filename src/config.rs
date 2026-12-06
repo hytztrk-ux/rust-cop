@@ -22,8 +22,12 @@ use crate::state::State;
 pub(crate) const MAX_AMMO: u32 = 6;
 pub(crate) const START_LIVES: i32 = 5;
 pub(crate) const RELOAD_TIME: f32 = 0.8;
+/// Durak temizlenince kamera kalkmadan önce kısa dinlenme (saniye, oyun zamanı: duraklatma bekletir).
+pub(crate) const CLEAR_HOLD: f32 = 1.0;
+/// Fon müziği düzeyi (ana sese göre çarpan; ayrı müzik ayarı yok).
+pub(crate) const MUSIC_VOL: f32 = 0.5;
 /// Aynı anda en fazla kaç düşman nişan alabilir (zorluk + Virtua Cop ritmi).
-pub(crate) const MAX_SHOOTERS: [usize; 4] = [1, 1, 2, 2];
+pub(crate) const MAX_SHOOTERS: [usize; 5] = [1, 1, 2, 2, 2];
 
 
 /// exe doğrudan çalıştırılınca da "assets" klasörünü bul.

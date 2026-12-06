@@ -110,16 +110,24 @@ pub(crate) fn ray_aabb(o: Vec3, d: Vec3, c: Vec3, h: Vec3) -> Option<(f32, Vec3)
 }
 
 pub(crate) fn popup(commands: &mut Commands, at: Vec2, text: &str, color: Color) {
-    commands.spawn((
-        Popup { vy: -70.0 },
-        Lifetime(0.8),
-        Text::new(text),
-        TextFont { font_size: 24.0, ..default() },
-        TextColor(color),
-        TextShadow::default(),
-        Node { position_type: PositionType::Absolute, left: Val::Px(at.x + 18.0), top: Val::Px(at.y - 30.0), ..default() },
-        GlobalZIndex(15),
-    ));
+    // Oyunun yazı tipi doğuşta verilir (komut içinde kaynak okunur): ikinci karede yazı tipi değişmez.
+    let text = text.to_owned();
+    commands.queue(move |world: &mut World| {
+        let tf = match world.get_resource::<crate::hud::UiFont>() {
+            Some(f) => TextFont { font: f.0.clone(), font_size: 26.0, ..default() },
+            None => TextFont { font_size: 24.0, ..default() },
+        };
+        world.spawn((
+            Popup { vy: -70.0 },
+            Lifetime(0.8),
+            Text::new(text),
+            tf,
+            TextColor(color),
+            TextShadow::default(),
+            Node { position_type: PositionType::Absolute, left: Val::Px(at.x + 18.0), top: Val::Px(at.y - 30.0), ..default() },
+            GlobalZIndex(15),
+        ));
+    });
 }
 
 pub(crate) fn reload_tick(mut commands: Commands, mut game: ResMut<Game>, sfx: Option<Res<Sfx>>, time: Res<Time>) {
@@ -158,7 +166,7 @@ pub(crate) fn shoot(
     sfx: Option<Res<Sfx>>,
     time: Res<Time>,
     muzzle: Query<&GlobalTransform, With<ViewFlash>>,
-    (barrels, mut barrel_hits, car, mut car_hits): (Query<(Entity, &GlobalTransform), With<Barrel>>, EventWriter<BarrelHit>, Option<Res<Car>>, EventWriter<CarHit>),
+    (barrels, mut barrel_hits, car, mut car_hits, aim): (Query<(Entity, &GlobalTransform), With<Barrel>>, EventWriter<BarrelHit>, Option<Res<Car>>, EventWriter<CarHit>, Res<Aim>),
 ) {
     let Some(art) = art else { return };
     let Some(sfx) = sfx else { return };
@@ -175,6 +183,9 @@ pub(crate) fn shoot(
         bot.fire = false;
         bot.reload = false;
         (Some(bot.cursor), f, r)
+    } else if aim.block_click {
+        // pencereye odağı geri veren tıklama: ateş de şarjör de sayılmaz
+        (window.cursor_position(), false, keys.just_pressed(KeyCode::KeyR))
     } else {
         (window.cursor_position(), mouse.just_pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::KeyR))
     };
@@ -292,7 +303,12 @@ pub(crate) fn shoot(
             commands.spawn((Mesh3d(art.flash.clone()), MeshMaterial3d(art.flash_m.clone()), Transform::from_translation(hit_point - d * 0.1).with_scale(Vec3::splat(0.7)), Lifetime(0.04), NotShadowCaster));
             spawn_puff(&mut commands, &art, hit_point - d * 0.12, -d * 0.6 + Vec3::Y * 0.2, 0.5, (0.08, 0.35), true, 0.35, now + 4.0);
             let Ok(mut a) = actors.get_mut(owner) else { return };
-            play(&mut commands, &sfx.hit, 0.9, 0.9 + jitter(now + 1.0) * 0.2);
+            // sivil vurulunca düşman vuruş sesi yerine kendi sesi (perde sabit)
+            if a.kind == Kind::Civilian {
+                play(&mut commands, &sfx.civilian, 0.8, 1.0);
+            } else {
+                play(&mut commands, &sfx.hit, 0.9, 0.9 + jitter(now + 1.0) * 0.2);
+            }
             game.hitmark = 0.25;
             game.killmark = a.kind == Kind::Enemy && zone != Zone::Gun;
             if bot.on {
@@ -332,8 +348,14 @@ pub(crate) fn shoot(
                             500
                         }
                         _ => {
-                            let quick = if a.state == State::Aiming { 1.0 - (a.t / a.fire_time).clamp(0.0, 1.0) } else { 0.5 };
-                            let pts = 100 + (quick * 300.0) as i32 / 100 * 100;
+                            // nişan alırken: dört eşit dilim 100 / 200 / 300 / 400 (en hızlı %25'lik dilim 400);
+                            // nişan almıyorsa sabit 200 (eskisi gibi)
+                            let pts = if a.state == State::Aiming {
+                                let quick = 1.0 - (a.t / a.fire_time).clamp(0.0, 1.0);
+                                100 + ((quick * 4.0) as i32).min(3) * 100
+                            } else {
+                                200
+                            };
                             popup(&mut commands, cursor, &pts.to_string(), Color::srgb(1.0, 0.95, 0.4));
                             pts
                         }

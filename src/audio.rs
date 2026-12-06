@@ -32,6 +32,56 @@ pub(crate) struct Sfx {
     pub(crate) hit: Handle<AudioSource>,
     pub(crate) ricochet: Handle<AudioSource>,
     pub(crate) hurt: Handle<AudioSource>,
+    pub(crate) civilian: Handle<AudioSource>,
+    pub(crate) explosion: Handle<AudioSource>,
+    pub(crate) clear: Handle<AudioSource>,
+    pub(crate) music: Handle<AudioSource>,
+}
+
+/// Fon müziği varlığının işareti (aynı anda en fazla bir tane).
+#[derive(Component)]
+pub(crate) struct Music;
+
+/// Fon müziği: yalnız oynarken (Playing ekranı + Phase::Playing) çalar; başlık, oyun bitti ve sonuç
+/// ekranında susar (varlık silinir), yeni oyunda baştan başlar. Duraklatmada varlık kalır, sink'i
+/// screen_effects bekletir. Ana ses GlobalVolume ile yalnız sink doğarken uygulanır, bu yüzden
+/// düzey her karede ana sesle yeniden çarpılır (canlı ayar, RUSTCOP_MUTE / bot sessizliği dahil).
+pub(crate) fn music_control(
+    mut commands: Commands,
+    menu: Res<MenuState>,
+    game: Res<Game>,
+    sfx: Option<Res<Sfx>>,
+    vol: Res<GlobalVolume>,
+    mut music: Query<(Entity, Option<&mut AudioSink>), With<Music>>,
+) {
+    use bevy::audio::AudioSinkPlayback;
+    let in_game = menu.screen == Screen::Playing || menu.screen == Screen::Paused || (menu.screen == Screen::Settings && menu.back == Screen::Paused);
+    if !in_game || game.phase != Phase::Playing {
+        for (e, _) in &music {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
+    if music.is_empty() {
+        if menu.screen == Screen::Playing {
+            if let Some(sfx) = sfx {
+                commands.spawn((
+                    Music,
+                    AudioPlayer::new(sfx.music.clone()),
+                    PlaybackSettings::LOOP.with_volume(bevy::audio::Volume::Linear(MUSIC_VOL)),
+                ));
+            }
+        }
+        return;
+    }
+    let want = bevy::audio::Volume::Linear(MUSIC_VOL * vol.volume.to_linear());
+    for (_, sink) in &mut music {
+        if let Some(mut s) = sink {
+            if s.volume() != want {
+                s.set_volume(want);
+            }
+        }
+    }
 }
 
 pub(crate) fn play(commands: &mut Commands, h: &Handle<AudioSource>, vol: f32, speed: f32) {

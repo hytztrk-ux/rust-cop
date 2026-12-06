@@ -491,6 +491,7 @@ pub(crate) fn follow_crosshair(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut game: ResMut<Game>,
     bot: Res<Bot>,
+    menu: Res<MenuState>,
     settings: Res<GameSettings>,
     time: Res<Time>,
     mut ui_scale: ResMut<UiScale>,
@@ -510,7 +511,11 @@ pub(crate) fn follow_crosshair(
     let cursor = if bot.on { Some(bot.cursor) } else { window.cursor_position() };
     let Some(c) = cursor else { return };
     let mut over_enemy = false;
-    if let Ok((camera, cam_gt)) = cam.single() {
+    // nişangâh menülerde gizli (hud_visibility): isabet testi yalnız görünürken (ya da bot kipinde) yapılır
+    let cross_shown = bot.on || (menu.screen == Screen::Playing && game.phase == Phase::Playing);
+    if !cross_shown {
+        // yalnız nişan testi atlanır; ölçek ve yerleşim aşağıda aynen sürer
+    } else if let Ok((camera, cam_gt)) = cam.single() {
         if let Ok(ray) = camera.viewport_to_world(cam_gt, c) {
             let d: Vec3 = *ray.direction;
             over_enemy = parts.iter().any(|(part, gt)| {
@@ -546,18 +551,16 @@ pub(crate) fn follow_crosshair(
             2 => (c.x - spread - len, c.y - th * 0.5, len, th),
             _ => (c.x + spread, c.y - th * 0.5, len, th),
         };
-        n.left = Val::Px(x);
-        n.top = Val::Px(y);
-        n.width = Val::Px(w);
-        n.height = Val::Px(h);
-        bg.0 = color;
+        set_rect(&mut n, x, y, w, h);
+        if bg.0 != color {
+            bg.0 = color;
+        }
     }
     if let Ok((mut n, mut bg)) = dot.single_mut() {
-        n.left = Val::Px(c.x - dot_r);
-        n.top = Val::Px(c.y - dot_r);
-        n.width = Val::Px(dot_r * 2.0);
-        n.height = Val::Px(dot_r * 2.0);
-        bg.0 = color;
+        set_rect(&mut n, c.x - dot_r, c.y - dot_r, dot_r * 2.0, dot_r * 2.0);
+        if bg.0 != color {
+            bg.0 = color;
+        }
     }
     if game.hitmark > 0.0 {
         game.hitmark -= time.delta_secs();
@@ -567,7 +570,10 @@ pub(crate) fn follow_crosshair(
     let mark_color = if game.killmark { ALERT } else { YELLOW };
     let half = 2.5 / us;
     for (m, mut n, mut bg, mut v) in &mut marks {
-        *v = if show { Visibility::Visible } else { Visibility::Hidden };
+        let want_v = if show { Visibility::Visible } else { Visibility::Hidden };
+        if *v != want_v {
+            *v = want_v;
+        }
         let (sx, sy) = match m.0 {
             0 => (-1.0, -1.0),
             1 => (1.0, -1.0),
@@ -575,11 +581,21 @@ pub(crate) fn follow_crosshair(
             _ => (1.0, 1.0),
         };
         let off = (9.0 + grow) / us;
-        n.left = Val::Px(c.x + sx * off - half);
-        n.top = Val::Px(c.y + sy * off - half);
-        n.width = Val::Px(half * 2.0);
-        n.height = Val::Px(half * 2.0);
-        bg.0 = mark_color;
+        set_rect(&mut n, c.x + sx * off - half, c.y + sy * off - half, half * 2.0, half * 2.0);
+        if bg.0 != mark_color {
+            bg.0 = mark_color;
+        }
+    }
+}
+
+/// Node konumunu/boyutunu yalnız değiştiyse yazar (değişiklik algılama ve UI yerleşimi gereksiz tetiklenmez).
+fn set_rect(n: &mut Mut<Node>, x: f32, y: f32, w: f32, h: f32) {
+    let (l, t, wd, ht) = (Val::Px(x), Val::Px(y), Val::Px(w), Val::Px(h));
+    if n.left != l || n.top != t || n.width != wd || n.height != ht {
+        n.left = l;
+        n.top = t;
+        n.width = wd;
+        n.height = ht;
     }
 }
 
@@ -843,6 +859,8 @@ pub(crate) fn phase_control(
     mut game: ResMut<Game>,
     mouse: Res<ButtonInput<MouseButton>>,
     actors: Query<Entity, With<Actor>>,
+    buttons: Query<&Interaction, With<crate::menu::MenuButton>>,
+    mut aim: ResMut<crate::menu::Aim>,
     time: Res<Time>,
 ) {
     match game.phase {
@@ -850,17 +868,16 @@ pub(crate) fn phase_control(
             if game.lives <= 0 {
                 game.phase = Phase::GameOver;
                 game.phase_t = 0.0;
-                let text = format!("GAME OVER\n\nSCORE  {}\n\nCLICK TO CONTINUE", game.score.max(0));
+                let text = format!("GAME OVER\n\nSCORE  {}\n\nCLICK TO RESTART", game.score.max(0));
                 game.show(&text, f32::MAX);
             }
         }
         Phase::Results | Phase::GameOver => {
             game.phase_t += time.delta_secs();
-            if game.phase_t > 1.0 && mouse.just_pressed(MouseButton::Left) {
-                for e in &actors {
-                    commands.entity(e).despawn();
-                }
-                *game = Game::default();
+            // "Ana menü" düğmesinin üstündeki tıklama yalnız düğmeye gider (menu_buttons), yeniden başlatmaz
+            let on_button = buttons.iter().any(|i| *i != Interaction::None);
+            if game.phase_t > 1.0 && mouse.just_pressed(MouseButton::Left) && !on_button {
+                crate::menu::reset_run(&mut commands, &mut game, &actors, &mut aim);
             }
         }
     }

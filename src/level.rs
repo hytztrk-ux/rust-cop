@@ -135,7 +135,8 @@ pub(crate) const STOPS: &[Stop] = &[
     },
     // 5) rıhtım sonu: ortada park etmiş araba (car.rs), düşmanların siperi. Siper kutusu yok: çıkış noktaları
     // CAR_COVERS'ta; build_level bu durakta konum değiştirmez (yalnız sivil kurala göre yerleşir).
-    // İki dalga: 0.3-1.5 sn (kabin arkası, iki uçtan eğilen), 7.0-8.4 sn (kaput / bagaj arkası, kapıdan inen).
+    // İki dalga (gerçek süre = delay x1.4, mannequin.rs spawn_actor): 0.4-2.1 sn (kabin arkası, iki uçtan eğilen),
+    // 9.8-11.8 sn (kaput / bagaj arkası, kapıdan inen). Veri: 0.3-1.5 ve 7.0-8.4.
     Stop {
         via: Vec3::new(2.0, 1.7, -29.5),
         cam: Vec3::new(6.0, 1.7, -32.0),

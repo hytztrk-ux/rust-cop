@@ -64,13 +64,8 @@ pub(crate) fn lifetimes(mut commands: Commands, mut q: Query<(Entity, &mut Lifet
     }
 }
 
-pub(crate) fn popups(mut q: Query<(&mut Node, &Popup)>, mut fresh: Query<&mut TextFont, Added<Popup>>, font: Option<Res<UiFont>>, time: Res<Time>) {
-    if let Some(font) = font {
-        for mut f in &mut fresh {
-            f.font = font.0.clone();
-            f.font_size = 26.0;
-        }
-    }
+pub(crate) fn popups(mut q: Query<(&mut Node, &Popup)>, time: Res<Time>) {
+    // açılır yazılar her karede yukarı kayar (vy): bu gerçek bir değişim, karşılaştırma gerekmez
     for (mut node, p) in &mut q {
         if let Val::Px(top) = node.top {
             node.top = Val::Px(top + p.vy * time.delta_secs());

@@ -37,6 +37,7 @@ pub(crate) fn actor_ai(
     mut actors: Query<(Entity, &mut Actor, &mut Transform, &mut Visibility)>,
     cam: Query<&Transform, (With<Camera3d>, Without<Actor>)>,
     time: Res<Time>,
+    mut civs: Local<Vec<Vec3>>,
 ) {
     if game.phase != Phase::Playing {
         return;
@@ -48,7 +49,9 @@ pub(crate) fn actor_ai(
     let mut shooters = actors.iter().filter(|(_, a, _, _)| matches!(a.state, State::Aiming | State::Firing)).count();
     let right = *cam.right();
     // sivil konumları: yürüyerek gelen düşman siville aynı nişan hattına girmesin
-    let civs: Vec<Vec3> = actors.iter().filter(|(_, a, _, _)| a.kind == Kind::Civilian && a.state != State::Dying).map(|(_, _, t, _)| t.translation).collect();
+    // (Local arabellek: her karede yeniden ayırma yapılmaz)
+    civs.clear();
+    civs.extend(actors.iter().filter(|(_, a, _, _)| a.kind == Kind::Civilian && a.state != State::Dying).map(|(_, _, t, _)| t.translation));
     for (entity, mut a, mut tf, mut vis) in &mut actors {
         a.t += dt;
         a.life += dt;
@@ -112,7 +115,7 @@ pub(crate) fn actor_ai(
                     a.hidden_t = 0.0;
                     continue;
                 }
-                if a.kind == Kind::Enemy && a.t >= 0.25 && seen && shooters < MAX_SHOOTERS[game.stop.min(3)] {
+                if a.kind == Kind::Enemy && a.t >= 0.25 && seen && shooters < MAX_SHOOTERS[game.stop] {
                     a.state = State::Aiming;
                     a.t = 0.0;
                     shooters += 1;

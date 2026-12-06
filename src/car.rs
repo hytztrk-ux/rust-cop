@@ -767,10 +767,7 @@ fn explode(commands: &mut Commands, car: &mut Car, actors: &mut Query<(&mut Acto
             bot.log.push(line);
         }
     }
-    play(commands, &sfx.shot, 1.0, 0.36);
-    play(commands, &sfx.enemy_shot, 1.0, 0.42);
-    play(commands, &sfx.hit, 0.9, 0.38);
-    play(commands, &sfx.ricochet, 0.6, 0.45);
+    play(commands, &sfx.explosion, 0.9, 0.95 + jitter(now) * 0.1);
     commands.spawn((
         PointLight { intensity: 6.0e6, range: 26.0, color: Color::srgb(1.0, 0.62, 0.28), shadows_enabled: false, ..default() },
         Transform::from_translation(center + Vec3::Y),

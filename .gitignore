@@ -17,3 +17,5 @@ assets/sprites/
 tools/art/
 tools/backup/
 tools/inspect_gltf.py
+.claude/
+production/

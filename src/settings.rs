@@ -1,4 +1,4 @@
-//! Oyuncu ayarları: settings.cfg (anahtar=değer, çalışma klasöründe), yükleme/kaydetme ve uygulama.
+//! Oyuncu ayarları: settings.cfg (anahtar=değer, yer: settings_path()), yükleme/kaydetme ve uygulama.
 //! Bot kipinde dosya okunmaz/yazılmaz, hep varsayılanlar kullanılır.
 #![allow(unused_imports)]
 use bevy::prelude::*;
@@ -6,6 +6,18 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use crate::prelude::*;
 
 pub(crate) const SETTINGS_FILE: &str = "settings.cfg";
+
+/// settings.cfg yolu: Bevy'nin varsayılan varlık kökü gibi çözülür — CARGO_MANIFEST_DIR varsa (cargo run)
+/// proje kökü, yoksa exe'nin klasörü. Böylece kısayoldan ya da başka klasörden açınca da aynı dosya kullanılır.
+pub(crate) fn settings_path() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("CARGO_MANIFEST_DIR") {
+        return std::path::PathBuf::from(dir).join(SETTINGS_FILE);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.join(SETTINGS_FILE)))
+        .unwrap_or_else(|| SETTINGS_FILE.into())
+}
 /// FPS sınırı seçenekleri; 0 = sınırsız.
 pub(crate) const FPS_OPTIONS: [u32; 5] = [60, 120, 144, 240, 0];
 
@@ -143,7 +155,8 @@ impl GameSettings {
     /// settings.cfg'yi oku; dosya yoksa ya da bozuksa geçersiz satırlar yok sayılır (varsayılan kalır).
     pub(crate) fn load() -> Self {
         let mut s = Self::default();
-        let Ok(text) = std::fs::read_to_string(SETTINGS_FILE) else { return s };
+        // önce settings_path(); yoksa eski yer (çalışma klasörü) yedek olarak okunur
+        let Ok(text) = std::fs::read_to_string(settings_path()).or_else(|_| std::fs::read_to_string(SETTINGS_FILE)) else { return s };
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -187,8 +200,9 @@ impl GameSettings {
             self.fps_cap,
             yes_no(self.shake)
         );
-        if let Err(e) = std::fs::write(SETTINGS_FILE, text) {
-            eprintln!("UYARI: {SETTINGS_FILE} yazılamadı: {e}");
+        let path = settings_path();
+        if let Err(e) = std::fs::write(&path, text) {
+            eprintln!("UYARI: {} yazılamadı: {e}", path.display());
         }
     }
 
@@ -227,11 +241,15 @@ pub(crate) fn global_volume(s: &GameSettings) -> GlobalVolume {
     GlobalVolume::new(bevy::audio::Volume::Linear(effective_volume(s)))
 }
 
-/// Ayar değişince hemen uygula ve kaydet (ilk karede değil: açılış değerleri main'de verildi).
+/// Ayar değişince hemen uygula (ilk karede değil: açılış değerleri main'de verildi). Diske yazma
+/// sol tuş bırakılınca yapılır: kaydırıcı sürüklenirken her karede dosya yazılmaz.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_settings(
     s: Res<GameSettings>,
     bot: Res<Bot>,
+    mouse: Res<ButtonInput<MouseButton>>,
     mut first: Local<bool>,
+    mut dirty: Local<bool>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut cap: ResMut<FrameCap>,
     mut vol: ResMut<GlobalVolume>,
@@ -240,7 +258,14 @@ pub(crate) fn apply_settings(
         *first = true;
         return;
     }
-    if !s.is_changed() || bot.on {
+    if bot.on {
+        return;
+    }
+    if *dirty && !mouse.pressed(MouseButton::Left) {
+        *dirty = false;
+        s.save();
+    }
+    if !s.is_changed() {
         return;
     }
     *vol = global_volume(&s);
@@ -251,7 +276,13 @@ pub(crate) fn apply_settings(
             w.mode = mode;
         }
     }
-    s.save();
+    if mouse.pressed(MouseButton::Left) {
+        // sürükleme / tıklama sürüyor: bırakılınca kaydedilir
+        *dirty = true;
+    } else {
+        *dirty = false;
+        s.save();
+    }
 }
 
 /// Sarsıntı kapalıysa kamera sallantısını sıfırla (camera_rail'den önce çalışır).

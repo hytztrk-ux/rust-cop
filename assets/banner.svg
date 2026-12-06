@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="240" viewBox="0 0 960 240" role="img" aria-labelledby="t d">
   <title id="t">Rust Cop</title>
-  <desc id="d">Rust Cop: an on-rails light-gun shooter written in Rust with Bevy. An open beta from BlackFlagBytes.</desc>
+  <desc id="d">Rust Cop: an on-rails light-gun shooter written in Rust with Bevy. Version 1.0, from BlackFlagBytes.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#17120f"/>
@@ -22,5 +22,5 @@
   </g>
   <text x="270" y="118" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="72" font-weight="800" fill="#f2e9de" letter-spacing="4">RUST COP</text>
   <text x="272" y="160" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="24" fill="#f0a060">On-rails light-gun shooter, written in Rust with Bevy.</text>
-  <text x="272" y="194" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="20" fill="#b89a82">An open beta from BlackFlagBytes. Aim with the mouse, spare the civilians.</text>
+  <text x="272" y="194" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="20" fill="#b89a82">Version 1.0, from BlackFlagBytes. Aim with the mouse, spare the civilians.</text>
 </svg>
