@@ -37,7 +37,9 @@
 
 ## 开始游戏
 
-**从源码编译 1.0.0**（使用稳定版 Rust）：
+**下载 1.0.0：** 在 [1.0.0 发布页](https://github.com/hytztrk-ux/rust-cop/releases/tag/v1.0.0) 下载 Windows 压缩包 `RustCop-1.0.0-windows-x64.zip`，解压后运行 `rust_cop.exe`。
+
+**或者从源码编译**（使用稳定版 Rust）：
 
 ```sh
 git clone https://github.com/hytztrk-ux/rust-cop
@@ -46,8 +48,6 @@ cargo run --release
 ```
 
 首次编译需要连同 Bevy 一起编译，会花几分钟。游戏从 `assets/` 读取文件，请在仓库根目录运行。只有一关，仅在 Windows 上测试过。
-
-**或者下载测试版：** [Releases 页面](https://github.com/hytztrk-ux/rust-cop/releases) 上唯一的打包版本仍是 **Rust Cop 0.1.0 Open Beta**（`v0.1.0-beta.1`，标记为预发布）的 Windows 压缩包，解压后运行 `rust_cop.exe`。它不包含下面列出的 1.0 改动；1.0.0 的压缩包尚未上传。
 
 | 操作 | 输入 |
 |---|---|

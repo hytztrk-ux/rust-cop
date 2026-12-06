@@ -37,7 +37,9 @@
 
 ## Play it
 
-**Build 1.0.0 from source** with stable Rust:
+**Download 1.0.0:** get the Windows zip `RustCop-1.0.0-windows-x64.zip` from the [1.0.0 release page](https://github.com/hytztrk-ux/rust-cop/releases/tag/v1.0.0), unzip it and run `rust_cop.exe`.
+
+**Or build it from source** with stable Rust:
 
 ```sh
 git clone https://github.com/hytztrk-ux/rust-cop
@@ -46,8 +48,6 @@ cargo run --release
 ```
 
 The first build compiles Bevy and takes several minutes. Run it from the repository root, because the game loads its files from `assets/`. One level, tested on Windows only.
-
-**Or download the beta:** the only packaged build on the [Releases page](https://github.com/hytztrk-ux/rust-cop/releases) is still the Windows zip of **Rust Cop 0.1.0 Open Beta** (`v0.1.0-beta.1`, marked pre-release). Unzip it and run `rust_cop.exe`. It does not have the 1.0 changes listed below; no 1.0.0 zip has been uploaded.
 
 | Action | Input |
 |---|---|

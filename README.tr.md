@@ -37,7 +37,9 @@
 
 ## Oyna
 
-**1.0.0'ı kaynaktan derleyin** (kararlı Rust ile):
+**1.0.0'ı indirin:** [1.0.0 sürüm sayfasından](https://github.com/hytztrk-ux/rust-cop/releases/tag/v1.0.0) `RustCop-1.0.0-windows-x64.zip` adlı Windows zip'ini indirin, açın ve `rust_cop.exe`'yi çalıştırın.
+
+**Ya da kaynaktan derleyin** (kararlı Rust ile):
 
 ```sh
 git clone https://github.com/hytztrk-ux/rust-cop
@@ -46,8 +48,6 @@ cargo run --release
 ```
 
 İlk derleme Bevy'yi de derlediği için birkaç dakika sürer. Oyun dosyalarını `assets/` klasöründen okur, bu yüzden depo kökünden çalıştırın. Tek bölüm var ve yalnızca Windows'ta denendi.
-
-**Ya da betayı indirin:** [Releases sayfasındaki](https://github.com/hytztrk-ux/rust-cop/releases) tek paketlenmiş sürüm hâlâ **Rust Cop 0.1.0 Open Beta** (`v0.1.0-beta.1`, ön sürüm olarak işaretli) Windows zip'i. Açın ve `rust_cop.exe`'yi çalıştırın. Aşağıdaki 1.0 değişiklikleri onda yok; 1.0.0 zip'i yüklenmedi.
 
 | Eylem | Tuş |
 |---|---|
